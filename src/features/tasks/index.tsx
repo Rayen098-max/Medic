@@ -239,10 +239,28 @@ export function Tasks() {
     return '';
   })
   
-  // 3-Level Navigation state
-  const [viewMode, setViewMode] = useState<'months' | 'dates' | 'list'>('months')
-  const [selectedMonth, setSelectedMonth] = useState<string>('')
-  const [selectedDate, setSelectedDate] = useState<string>('')
+  // 3-Level Navigation state (persisted in sessionStorage across tab switches & page refreshes)
+  const [viewMode, setViewMode] = useState<'months' | 'dates' | 'list'>(() => {
+    try {
+      return (sessionStorage.getItem('medic_tasks_view_mode') as 'months' | 'dates' | 'list') || 'months';
+    } catch {
+      return 'months';
+    }
+  });
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('medic_tasks_selected_month') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('medic_tasks_selected_date') || '';
+    } catch {
+      return '';
+    }
+  });
   
   const { profile } = useAuth()
 
@@ -476,23 +494,45 @@ export function Tasks() {
     return dateSummaries.find(d => d.dateKey === selectedDate);
   }, [dateSummaries, selectedDate]);
 
-  // Navigation Handlers
+  // Navigation Handlers (sync to sessionStorage so state is never lost on refresh/tab switch)
   const handleSelectMonth = (monthKey: string) => {
     setSelectedMonth(monthKey);
     setViewMode('dates');
+    try {
+      sessionStorage.setItem('medic_tasks_selected_month', monthKey);
+      sessionStorage.setItem('medic_tasks_view_mode', 'dates');
+    } catch {}
   };
 
   const handleSelectDate = (dateKey: string) => {
     setSelectedDate(dateKey);
     setViewMode('list');
+    try {
+      sessionStorage.setItem('medic_tasks_selected_date', dateKey);
+      sessionStorage.setItem('medic_tasks_view_mode', 'list');
+    } catch {}
   };
 
   const handleBackToMonths = () => {
     setViewMode('months');
+    setSelectedMonth('');
+    setSelectedDate('');
+    try {
+      sessionStorage.setItem('medic_tasks_view_mode', 'months');
+      sessionStorage.removeItem('medic_tasks_selected_month');
+      sessionStorage.removeItem('medic_tasks_selected_date');
+      sessionStorage.removeItem('medic_tasks_expanded_row');
+    } catch {}
   };
 
   const handleBackToDates = () => {
     setViewMode('dates');
+    setSelectedDate('');
+    try {
+      sessionStorage.setItem('medic_tasks_view_mode', 'dates');
+      sessionStorage.removeItem('medic_tasks_selected_date');
+      sessionStorage.removeItem('medic_tasks_expanded_row');
+    } catch {}
   };
 
   return (

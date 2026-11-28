@@ -10,7 +10,7 @@ export const supabase = supabaseUrl && supabaseUrl !== 'your_supabase_project_ur
 
 export const getPatients = async (profile = null) => {
   if (!supabase) throw new Error("Supabase is not configured.");
-  const selectFields = 'id, name, phone, consultDate, tracker_id, physio_id, painArea, painPointId, sleepPosition, conditionNotes, customConditions, followup_sent_at, created_at, updated_at';
+  const selectFields = 'id, name, phone, consultDate, tracker_id, physio_id, painArea, painPointId, sleepPosition, conditionNotes, customConditions, followup_sent_at, created_at';
   
   let query = supabase
     .from('patients')
@@ -132,13 +132,38 @@ export const getTrackerTasks = async (physioProfile) => {
   return allRows;
 };
 
+export const normalizeDateToYMD = (dateVal) => {
+  if (!dateVal) return '';
+  const str = String(dateVal).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return str.slice(0, 10);
+  const parts = str.split(/[\/\-\.]/);
+  if (parts.length >= 3) {
+    if (parts[0].length === 4) {
+      return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+    }
+    const day = parts[0].padStart(2, '0');
+    const month = parts[1].padStart(2, '0');
+    const year = parts[2].length === 2 ? '20' + parts[2] : parts[2];
+    return `${year}-${month}-${day}`;
+  }
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  return str;
+};
+
 export const linkTaskToPatient = async (taskId, patientId, metadata = {}) => {
   if (!supabase || !patientId) return false;
   const now = new Date().toISOString();
   try {
     let updated = false;
 
-    // 1. Direct update if valid taskId provided
+    // 1. Direct update if valid taskId provided (exact match first)
     if (taskId) {
       const { data, error } = await supabase
         .from('tracker_tasks')
@@ -150,10 +175,22 @@ export const linkTaskToPatient = async (taskId, patientId, metadata = {}) => {
       }
     }
 
+    // 1b. Case-insensitive taskId match if exact match missed
+    if (!updated && taskId) {
+      const { data, error } = await supabase
+        .from('tracker_tasks')
+        .update({ patient_id: patientId, updated_at: now })
+        .ilike('id', taskId)
+        .select('id');
+      if (!error && Array.isArray(data) && data.length > 0) {
+        updated = true;
+      }
+    }
+
     // 2. Fallback matching by consult_date and phone
     if (!updated) {
       const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
-      const dateStr = metadata.date || '';
+      const dateStr = normalizeDateToYMD(metadata.date);
       if (cleanPhone && dateStr) {
         const { data, error } = await supabase
           .from('tracker_tasks')
@@ -170,7 +207,7 @@ export const linkTaskToPatient = async (taskId, patientId, metadata = {}) => {
     // 3. Task 3 Requirement: If none matched, UPSERT a tracker_tasks row so changes are guaranteed to persist
     if (!updated) {
       const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
-      const dateStr = metadata.date || new Date().toISOString().slice(0, 10);
+      const dateStr = normalizeDateToYMD(metadata.date) || new Date().toISOString().slice(0, 10);
       const name = metadata.name || 'Unknown';
       const physioId = metadata.physio_id || null;
       const physioName = metadata.physio_name || 'Physio';
@@ -235,7 +272,7 @@ export const markTaskWhatsAppSent = async (taskId, metadata = {}) => {
   try {
     let updated = false;
 
-    // 1. Update by primary taskId if provided
+    // 1. Update by primary taskId if provided (exact match first)
     if (taskId) {
       const { data, error } = await supabase
         .from('tracker_tasks')
@@ -247,10 +284,22 @@ export const markTaskWhatsAppSent = async (taskId, metadata = {}) => {
       }
     }
 
+    // 1b. Case-insensitive taskId match if exact match missed
+    if (!updated && taskId) {
+      const { data, error } = await supabase
+        .from('tracker_tasks')
+        .update({ whatsapp_sent_at: now, updated_at: now })
+        .ilike('id', taskId)
+        .select('id');
+      if (!error && Array.isArray(data) && data.length > 0) {
+        updated = true;
+      }
+    }
+
     // 2. Fallback matching by consult_date and phone
     if (!updated) {
       const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
-      const dateStr = metadata.date || '';
+      const dateStr = normalizeDateToYMD(metadata.date);
       if (cleanPhone && dateStr) {
         const { data, error } = await supabase
           .from('tracker_tasks')
@@ -267,7 +316,7 @@ export const markTaskWhatsAppSent = async (taskId, metadata = {}) => {
     // 3. Task 3 Requirement: If none matched, UPSERT a tracker_tasks row
     if (!updated) {
       const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
-      const dateStr = metadata.date || new Date().toISOString().slice(0, 10);
+      const dateStr = normalizeDateToYMD(metadata.date) || new Date().toISOString().slice(0, 10);
       const name = metadata.name || 'Unknown';
       const physioId = metadata.physio_id || null;
       const physioName = metadata.physio_name || 'Physio';

@@ -111,7 +111,23 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
   // Scoped key for persisting active draft in localStorage
   // Prioritize customer phone + date so draft key never drifts if row.id changes between sheet & Supabase
   const cleanPhone = initialData?.phone ? String(initialData.phone).replace(/\D/g, '').slice(-10) : '';
-  const cleanDate = initialData?.consultDate ? String(initialData.consultDate).trim().replace(/[\\\/]/g, '-') : '';
+  const rawCleanDate = initialData?.consultDate ? String(initialData.consultDate).trim().replace(/[\\\/]/g, '-') : '';
+  const normalizedDate = (() => {
+    if (!initialData?.consultDate) return '';
+    const str = String(initialData.consultDate).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+    const parts = str.split(/[\/\-\.]/);
+    if (parts.length >= 3) {
+      if (parts[0].length === 4) return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      const day = parts[0].padStart(2, '0');
+      const month = parts[1].padStart(2, '0');
+      const year = parts[2].length === 2 ? '20' + parts[2] : parts[2];
+      return `${year}-${month}-${day}`;
+    }
+    return rawCleanDate;
+  })();
+
+  const cleanDate = normalizedDate || rawCleanDate;
 
   const targetKey = (cleanPhone && cleanDate)
     ? `cust_${cleanPhone}_${cleanDate}`
@@ -125,6 +141,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
   const draftStorageKey = `medic_draft_${targetKey}`;
   const legacyStorageKeys = [
+    (cleanPhone && rawCleanDate && rawCleanDate !== cleanDate) ? `medic_draft_cust_${cleanPhone}_${rawCleanDate}` : null,
     initialData?.tracker_id ? `medic_draft_tracker_${initialData.tracker_id}` : null,
     initialData?.id ? `medic_draft_patient_${initialData.id}` : null,
     cleanPhone ? `medic_draft_phone_${cleanPhone}` : null,

@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MessageCircle, Eye, Trash2, Sparkles, Check, FileText } from 'lucide-react'
 import CaptureForm from '@/components/CaptureForm'
-import { getPatients, getPatientById, recordFollowup, softDeleteTrackerTask, restoreTrackerTask, markTaskWhatsAppSent, updatePatientStatus } from '@/utils/db'
+import { getPatients, getPatientById, recordFollowup, softDeleteTrackerTask, restoreTrackerTask, markTaskWhatsAppSent, updatePatientStatus, normalizeDateToYMD } from '@/utils/db'
 import { useAuth } from '@/context/AuthContext'
 import { createMattressShareToken } from '@/features/mattress/shareToken'
 import { toast } from 'sonner'
@@ -156,6 +156,24 @@ export function TasksTable({ data }: TasksTableProps) {
         r.patient_id = newId;
         // Do NOT set r.whatsapp_sent_at on form submission; WhatsApp sent is a separate status (Task 3)
       }
+      // Update local storage cache immediately so reloads/refreshes have patient_id even before background fetch
+      try {
+        const userCacheKey = `medic_tasks_cache_v13_${profile?.id || 'guest'}`;
+        const cached = localStorage.getItem(userCacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            const rowInCache = parsed.find((item: any) => getTaskId(item) === id);
+            if (rowInCache) {
+              rowInCache.patient_id = newId;
+              localStorage.setItem(userCacheKey, JSON.stringify(parsed));
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("Could not update tasks cache:", e);
+      }
+
       getPatientById(newId).then(fullPatient => {
         if (fullPatient) {
           setExpandedPatientData(prev => ({ ...prev, [newId]: fullPatient }));
@@ -177,22 +195,23 @@ export function TasksTable({ data }: TasksTableProps) {
     // 0. Direct link from Supabase tracker_tasks
     if (row.patient_id) return row.patient_id;
 
-    // 1. Strong link via database patients table tracker_id (works across devices)
-    const dbLinked = dbPatients.find(p => p.tracker_id === id);
+    // 1. Strong link via database patients table tracker_id (works across devices, case-insensitive)
+    const lowerId = id.toLowerCase();
+    const dbLinked = dbPatients.find(p => p.tracker_id && p.tracker_id.toLowerCase() === lowerId);
     if (dbLinked) return dbLinked.id;
 
     // 2. Check explicitly linked patient IDs (from local session)
     if (filledPatientIds[id]) return filledPatientIds[id];
     const cleanPhone = String(row["Customer Number"] || "").replace(/\D/g, '').slice(-10);
     const cleanName = String(row["Customer Name"] || "").trim().toLowerCase();
-    const rowDate = String(row.Date || "").trim();
+    const rowDate = normalizeDateToYMD(row.Date || "");
 
     // 3. Match by 10-digit phone AND date
     if (cleanPhone && rowDate) {
       const foundByPhoneAndDate = dbPatients.find(p => {
         const pPhone = String(p.phone || "").replace(/\D/g, '').slice(-10);
-        const pDate = String(p.consultDate || "").trim();
-        return pPhone === cleanPhone && (pDate === rowDate || pDate.includes(rowDate) || rowDate.includes(pDate));
+        const pDate = normalizeDateToYMD(p.consultDate || "");
+        return pPhone === cleanPhone && pDate === rowDate;
       });
       if (foundByPhoneAndDate) return foundByPhoneAndDate.id;
     }
