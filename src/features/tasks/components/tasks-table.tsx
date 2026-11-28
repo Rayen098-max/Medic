@@ -19,9 +19,10 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MessageCircle, Eye, Trash2, Sparkles, Check, FileText } from 'lucide-react'
 import CaptureForm from '@/components/CaptureForm'
-import { getPatients, recordFollowup, softDeleteTrackerTask, markTaskWhatsAppSent, updatePatientStatus } from '@/utils/db'
+import { getPatients, getPatientById, recordFollowup, softDeleteTrackerTask, restoreTrackerTask, markTaskWhatsAppSent, updatePatientStatus } from '@/utils/db'
 import { useAuth } from '@/context/AuthContext'
 import { createMattressShareToken } from '@/features/mattress/shareToken'
+import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 
@@ -73,6 +74,7 @@ export function TasksTable({ data }: TasksTableProps) {
   const [filledForms, setFilledForms] = useState<Set<string>>(new Set())
   const [filledPatientIds, setFilledPatientIds] = useState<Record<string, string>>({})
   const [dbPatients, setDbPatients] = useState<any[]>([])
+  const [expandedPatientData, setExpandedPatientData] = useState<Record<string, any>>({})
   const [taskToDelete, setTaskToDelete] = useState<{ id: string; name: string } | null>(null)
   
   // Track deleted tasks in localStorage
@@ -87,16 +89,16 @@ export function TasksTable({ data }: TasksTableProps) {
   })
 
   useEffect(() => {
-    getPatients()
+    getPatients(profile)
       .then(res => {
         if (res) setDbPatients(res)
       })
       .catch(err => console.error("Error fetching db patients:", err))
-  }, [])
+  }, [profile?.id, profile?.role])
 
   const handleConfirmDelete = async () => {
     if (!taskToDelete) return;
-    const { id } = taskToDelete;
+    const { id, name } = taskToDelete;
     await softDeleteTrackerTask(id);
     setDeletedTasks(prev => {
       const next = new Set(prev)
@@ -109,6 +111,24 @@ export function TasksTable({ data }: TasksTableProps) {
       try { sessionStorage.removeItem('medic_tasks_expanded_row'); } catch (e) {}
     }
     setTaskToDelete(null);
+
+    // 10-second Reversible Undo Toast (Task 10 Requirement)
+    toast(`Removed ${name}`, {
+      duration: 10000,
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          await restoreTrackerTask(id);
+          setDeletedTasks(prev => {
+            const next = new Set(prev);
+            next.delete(id);
+            localStorage.setItem('deleted_tasks', JSON.stringify(Array.from(next)));
+            return next;
+          });
+          toast.success(`Restored ${name} to follow-up queue`);
+        }
+      }
+    });
   };
 
   const handleFillFormClick = (id: string) => {
@@ -134,11 +154,16 @@ export function TasksTable({ data }: TasksTableProps) {
       const r = data.find(item => getTaskId(item) === id);
       if (r) {
         r.patient_id = newId;
-        r.whatsapp_sent_at = new Date().toISOString();
+        // Do NOT set r.whatsapp_sent_at on form submission; WhatsApp sent is a separate status (Task 3)
       }
+      getPatientById(newId).then(fullPatient => {
+        if (fullPatient) {
+          setExpandedPatientData(prev => ({ ...prev, [newId]: fullPatient }));
+        }
+      }).catch(console.warn);
     }
     // Re-fetch patients to update dbPatients cache immediately
-    getPatients().then(res => {
+    getPatients(profile).then(res => {
       if (res) setDbPatients(res);
     }).catch(console.warn);
 
@@ -193,12 +218,28 @@ export function TasksTable({ data }: TasksTableProps) {
     return null;
   }, [dbPatients, filledPatientIds]);
 
+  useEffect(() => {
+    if (!expandedRowIdx) return;
+    const task = data.find(item => getTaskId(item) === expandedRowIdx);
+    if (!task) return;
+    const patientId = getMatchedPatientId(task, expandedRowIdx);
+    if (patientId && !expandedPatientData[patientId]) {
+      getPatientById(patientId)
+        .then(fullPatient => {
+          if (fullPatient) {
+            setExpandedPatientData(prev => ({ ...prev, [patientId]: fullPatient }));
+          }
+        })
+        .catch(console.warn);
+    }
+  }, [expandedRowIdx, data, getMatchedPatientId, expandedPatientData]);
+
   const handlePreview = (row: TrackerRow, id: string) => {
     const patientId = getMatchedPatientId(row, id);
     if (patientId) {
       window.open(`/r/${patientId}`, '_blank');
     } else {
-      window.open(`/r/demo`, '_blank');
+      toast.info("Please fill and submit the consult form first to generate this customer's personalized recovery plan.");
     }
   }
 
@@ -223,10 +264,12 @@ export function TasksTable({ data }: TasksTableProps) {
     const customMessage = getCustomerCustomMessage(patient, row);
     const customerName = row["Customer Name"] || "there";
     const physioName = profile?.full_name?.replace(/^Dr\.?\s+/i, '') || 'Physio';
-    const link = patientId 
-      ? `${window.location.origin}/r/${patientId}` 
-      : `${window.location.origin}/r/demo`;
+    
+    if (!patientId) {
+      return `[Pending Form Submission]\nPlease complete and submit the consult form below to generate ${customerName}'s personalized recovery plan.`;
+    }
 
+    const link = `${window.location.origin}/r/${patientId}`;
     const defaultGreeting = `Hi ${customerName},\n\nHope your body is treating you better! Let me know if you have any questions.`;
     const greeting = customMessage || defaultGreeting;
 
@@ -234,6 +277,12 @@ export function TasksTable({ data }: TasksTableProps) {
   };
 
   const handleWhatsApp = (row: TrackerRow, id: string, appType: 'default' | 'business' | 'web' = 'default') => {
+    const patientId = getMatchedPatientId(row, id);
+    if (!patientId) {
+      toast.error("Please fill and submit the consult form first before sending WhatsApp.");
+      return;
+    }
+
     let phone = String(row["Customer Number"] || "").replace(/\D/g, '');
     if (!phone) {
       alert("No phone number available for this customer.");
@@ -243,7 +292,6 @@ export function TasksTable({ data }: TasksTableProps) {
       phone = '91' + phone;
     }
 
-    const patientId = getMatchedPatientId(row, id);
     const customerName = row["Customer Name"] || "there";
     const fullMessage = getPersonalizedMessage(row, id);
     const encoded = encodeURIComponent(fullMessage);
@@ -269,6 +317,12 @@ export function TasksTable({ data }: TasksTableProps) {
   }
 
   const handleSleepScienceWhatsApp = async (row: TrackerRow, id: string, appType: 'default' | 'business' | 'web' = 'default') => {
+    const patientId = getMatchedPatientId(row, id);
+    if (!patientId) {
+      toast.error("Please fill and submit the consult form first before sending Sleep Science WhatsApp.");
+      return;
+    }
+
     let phone = String(row["Customer Number"] || "").replace(/\D/g, '');
     if (!phone) {
       alert("No phone number available for this customer.");
@@ -278,9 +332,6 @@ export function TasksTable({ data }: TasksTableProps) {
       phone = '91' + phone;
     }
 
-    const patientId = getMatchedPatientId(row, id);
-    // Customer-facing links carry only an opaque, expiring share token. If the
-    // token migration is not deployed yet, fall back to the generic lab URL.
     const shareToken = patientId ? await createMattressShareToken(patientId) : null;
     const sharePath = shareToken ? `/mattress/s/${shareToken}` : '/mattress';
     const link = `${window.location.origin}${sharePath}`;
@@ -393,7 +444,7 @@ export function TasksTable({ data }: TasksTableProps) {
                 tasks.map(({ row, id, patientId }) => {
                   const isExpanded = expandedRowIdx === id;
                   const isFilled = Boolean(patientId) || filledForms.has(id);
-                  const patient = dbPatients.find(p => p.id === patientId);
+                  const patient = (patientId ? expandedPatientData[patientId] : null) || dbPatients.find(p => p.id === patientId);
                   const isSent = Boolean(row.whatsapp_sent_at || row["Whatsapp followup done"]?.toLowerCase() === 'yes' || patient?.followup_sent_at);
                   const previewMessage = getPersonalizedMessage(row, id);
                   const customAdvice = getCustomerCustomMessage(patient, row);
@@ -431,17 +482,17 @@ export function TasksTable({ data }: TasksTableProps) {
                         <TableCell>
                           {isFilled ? (
                             <Button 
-                              variant="default" 
+                              variant="outline" 
                               onClick={() => handleFillFormClick(id)}
-                              className="bg-green-600 hover:bg-green-700 text-white w-full text-xs"
+                              className="border-emerald-600/50 text-emerald-500 hover:bg-emerald-500/10 w-full text-xs font-semibold cursor-pointer"
                             >
-                              {isExpanded ? 'Close Form' : 'Form Filled'}
+                              {isExpanded ? 'Close Form' : 'Edit Form'}
                             </Button>
                           ) : (
                             <Button 
-                              variant="destructive" 
+                              variant="default" 
                               onClick={() => handleFillFormClick(id)}
-                              className="w-full text-xs"
+                              className="w-full text-xs font-semibold shadow-xs cursor-pointer"
                             >
                               {isExpanded ? 'Close Form' : 'Fill Form'}
                             </Button>
@@ -451,26 +502,26 @@ export function TasksTable({ data }: TasksTableProps) {
                           <div className="flex flex-col sm:flex-row gap-1 w-full">
                             <Button
                               variant="secondary"
-                              className="flex-1 gap-1 text-[11px] h-7 px-1.5"
+                              className="flex-1 gap-1 text-[11px] h-7 px-1.5 cursor-pointer"
                               onClick={() => handlePreview(row, id)}
-                              title="Preview Exercise Recovery Routine"
+                              title={isFilled ? "Preview Customer's Exercise Recovery Routine" : "Fill form first to generate plan"}
                             >
                               <Eye className="h-3 w-3" />
-                              Routine
+                              Preview Plan
                             </Button>
                             <Button
                               variant="outline"
-                              className="flex-1 gap-1 text-[11px] h-7 px-1.5 border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10"
+                              className="flex-1 gap-1 text-[11px] h-7 px-1.5 border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10 cursor-pointer"
                               onClick={async () => {
                                 const patientId = getMatchedPatientId(row, id);
                                 const shareToken = patientId ? await createMattressShareToken(patientId) : null;
                                 const link = shareToken ? `/mattress/s/${shareToken}` : '/mattress';
                                 window.open(link, '_blank', 'noopener,noreferrer');
                               }}
-                              title="Open 3D SmartGRID Posture Simulator"
+                              title="Preview 3D SmartGRID Posture & Mattress Layers"
                             >
                               <Sparkles className="h-3 w-3 text-cyan-400" />
-                              SmartGRID
+                              Mattress Layers
                             </Button>
                           </div>
                         </TableCell>
@@ -480,50 +531,56 @@ export function TasksTable({ data }: TasksTableProps) {
                               <DropdownMenuTrigger asChild>
                                 <Button 
                                   variant="outline"
+                                  disabled={!isFilled}
+                                  title={!isFilled ? "Fill consult form first before sending WhatsApp" : "Send WhatsApp message to customer"}
                                   className={`flex-1 gap-1.5 text-xs px-2 ${
-                                    isSent 
-                                      ? 'border-emerald-600 text-emerald-500 bg-emerald-500/5 hover:bg-emerald-500/15' 
-                                      : 'border-emerald-600 text-emerald-600 hover:bg-emerald-500/10'
+                                    !isFilled
+                                      ? 'opacity-50 cursor-not-allowed border-border text-muted-foreground'
+                                      : isSent 
+                                        ? 'border-emerald-600 text-emerald-500 bg-emerald-500/5 hover:bg-emerald-500/15' 
+                                        : 'border-emerald-600 text-emerald-600 hover:bg-emerald-500/10'
                                   }`}
                                 >
                                   {isSent ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <MessageCircle className="h-3.5 w-3.5" />}
                                   {isSent ? 'Sent' : 'WhatsApp'}
                                 </Button>
                               </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-56">
-                                <DropdownMenuLabel className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">
-                                  Exercise Recovery Plan
-                                </DropdownMenuLabel>
-                                <DropdownMenuItem onClick={() => handleWhatsApp(row, id, 'default')}>
-                                  {isSent ? 'Resend Recovery (Default)' : 'Send Recovery (Default)'}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleWhatsApp(row, id, 'business')}>
-                                  Send Recovery (WA Business)
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleWhatsApp(row, id, 'web')}>
-                                  Send Recovery (WA Web)
-                                </DropdownMenuItem>
+                              {isFilled && (
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuLabel className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">
+                                    Exercise Recovery Plan
+                                  </DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => handleWhatsApp(row, id, 'default')}>
+                                    {isSent ? 'Resend Recovery (Default)' : 'Send Recovery (Default)'}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleWhatsApp(row, id, 'business')}>
+                                    Send Recovery (WA Business)
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleWhatsApp(row, id, 'web')}>
+                                    Send Recovery (WA Web)
+                                  </DropdownMenuItem>
 
-                                <DropdownMenuSeparator />
-                                
-                                <DropdownMenuLabel className="text-[10px] text-cyan-400 uppercase font-mono tracking-wider flex items-center gap-1">
-                                  <Sparkles className="w-3 h-3 text-cyan-400" />
-                                  SmartGRID™ (No Pain)
-                                </DropdownMenuLabel>
-                                <DropdownMenuItem onClick={() => handleSleepScienceWhatsApp(row, id, 'default')} className="text-cyan-400 font-medium focus:text-cyan-300">
-                                  Send Sleep Science (Default)
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleSleepScienceWhatsApp(row, id, 'business')} className="text-cyan-400 font-medium focus:text-cyan-300">
-                                  Send Sleep Science (WA Business)
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleSleepScienceWhatsApp(row, id, 'web')} className="text-cyan-400 font-medium focus:text-cyan-300">
-                                  Send Sleep Science (WA Web)
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
+                                  <DropdownMenuSeparator />
+                                  
+                                  <DropdownMenuLabel className="text-[10px] text-cyan-400 uppercase font-mono tracking-wider flex items-center gap-1">
+                                    <Sparkles className="w-3 h-3 text-cyan-400" />
+                                    SmartGRID™ (No Pain)
+                                  </DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => handleSleepScienceWhatsApp(row, id, 'default')} className="text-cyan-400 font-medium focus:text-cyan-300">
+                                    Send Sleep Science (Default)
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleSleepScienceWhatsApp(row, id, 'business')} className="text-cyan-400 font-medium focus:text-cyan-300">
+                                    Send Sleep Science (WA Business)
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleSleepScienceWhatsApp(row, id, 'web')} className="text-cyan-400 font-medium focus:text-cyan-300">
+                                    Send Sleep Science (WA Web)
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              )}
                             </DropdownMenu>
                             <Button
                               variant="outline"
-                              className="border-destructive/30 text-destructive hover:bg-destructive/10 px-2"
+                              className="border-destructive/30 text-destructive hover:bg-destructive/10 px-2 cursor-pointer"
                               onClick={() => setTaskToDelete({ id, name: row["Customer Name"] || "this customer" })}
                               title="Remove Task"
                             >
@@ -538,68 +595,74 @@ export function TasksTable({ data }: TasksTableProps) {
                           <TableCell colSpan={5} className="p-0 border-b-0">
                             <div className="p-4 bg-muted/30 space-y-4">
                               {/* PREVIOUS MESSAGE & NOTES DISPLAY */}
-                              <div className="p-4 rounded-xl border border-primary/25 bg-card/95 shadow-sm space-y-3">
-                                <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                                  <div className="flex items-center gap-2">
-                                    <MessageCircle className="w-4 h-4 text-emerald-400" />
-                                    <span className="font-semibold text-sm text-foreground">Previous Consultation Message & Notes</span>
+                              {isFilled ? (
+                                <div className="p-4 rounded-xl border border-primary/25 bg-card/95 shadow-sm space-y-3">
+                                  <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                                    <div className="flex items-center gap-2">
+                                      <MessageCircle className="w-4 h-4 text-emerald-400" />
+                                      <span className="font-semibold text-sm text-foreground">Previous Consultation Message & Notes</span>
+                                    </div>
+                                    {isSent ? (
+                                      <span className="text-xs text-emerald-400 font-medium flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
+                                        <Check className="w-3.5 h-3.5" /> Follow-up Sent ({row.whatsapp_sent_at ? new Date(row.whatsapp_sent_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Verified'})
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs text-amber-400 font-medium bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
+                                        Pending Follow-up
+                                      </span>
+                                    )}
                                   </div>
-                                  {isSent ? (
-                                    <span className="text-xs text-emerald-400 font-medium flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
-                                      <Check className="w-3.5 h-3.5" /> Follow-up Sent ({row.whatsapp_sent_at ? new Date(row.whatsapp_sent_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Verified'})
-                                    </span>
-                                  ) : (
-                                    <span className="text-xs text-amber-400 font-medium bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
-                                      Pending Follow-up
-                                    </span>
+
+                                  {/* Personalized Message Preview */}
+                                  <div className="space-y-1">
+                                    <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                                      WhatsApp Message Sent / Queued for Customer:
+                                    </div>
+                                    <div className="p-3 rounded-lg bg-background/80 border border-border/60 text-xs font-mono leading-relaxed whitespace-pre-wrap text-foreground">
+                                      {previewMessage}
+                                    </div>
+                                  </div>
+
+                                  {/* Clinical Notes / Advice if available */}
+                                  {customAdvice && (
+                                    <div className="text-xs text-muted-foreground bg-muted/40 p-2.5 rounded-lg border border-border/40">
+                                      <span className="font-semibold text-foreground">Physio Consultation Notes / Sheet Advice: </span>
+                                      {customAdvice}
+                                    </div>
                                   )}
-                                </div>
 
-                                {/* Personalized Message Preview */}
-                                <div className="space-y-1">
-                                  <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                                    WhatsApp Message Sent / Queued for Customer:
-                                  </div>
-                                  <div className="p-3 rounded-lg bg-background/80 border border-border/60 text-xs font-mono leading-relaxed whitespace-pre-wrap text-foreground">
-                                    {previewMessage}
+                                  <div className="flex flex-wrap gap-2 pt-1">
+                                    <Button 
+                                      size="sm"
+                                      variant="outline" 
+                                      className="text-xs border-emerald-600 text-emerald-500 hover:bg-emerald-500/10 gap-1.5 cursor-pointer"
+                                      onClick={() => handleWhatsApp(row, id, 'default')}
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      {isSent ? 'Resend WhatsApp' : 'Send WhatsApp Now'}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-xs border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10 gap-1.5 cursor-pointer"
+                                      onClick={() => handleSleepScienceWhatsApp(row, id, 'default')}
+                                    >
+                                      <Sparkles className="w-3.5 h-3.5" />
+                                      Send SmartGRID Posture Routine
+                                    </Button>
                                   </div>
                                 </div>
-
-                                {/* Clinical Notes / Advice if available */}
-                                {customAdvice && (
-                                  <div className="text-xs text-muted-foreground bg-muted/40 p-2.5 rounded-lg border border-border/40">
-                                    <span className="font-semibold text-foreground">Physio Consultation Notes / Sheet Advice: </span>
-                                    {customAdvice}
-                                  </div>
-                                )}
-
-                                <div className="flex flex-wrap gap-2 pt-1">
-                                  <Button 
-                                    size="sm"
-                                    variant="outline" 
-                                    className="text-xs border-emerald-600 text-emerald-500 hover:bg-emerald-500/10 gap-1.5"
-                                    onClick={() => handleWhatsApp(row, id, 'default')}
-                                  >
-                                    <MessageCircle className="w-3.5 h-3.5" />
-                                    {isSent ? 'Resend WhatsApp' : 'Send WhatsApp Now'}
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-xs border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10 gap-1.5"
-                                    onClick={() => handleSleepScienceWhatsApp(row, id, 'default')}
-                                  >
-                                    <Sparkles className="w-3.5 h-3.5" />
-                                    Send SmartGRID Posture Routine
-                                  </Button>
+                              ) : (
+                                <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 text-xs text-amber-400 flex items-center justify-between">
+                                  <span>Consultation form has not been submitted yet. Please fill and save the consult details below to generate the customer's personalized recovery plan and unlock WhatsApp delivery.</span>
                                 </div>
-                              </div>
+                              )}
 
                               {/* PRESCRIPTION / EDIT FORM */}
                               <Card>
                                 <CardHeader>
                                   <CardTitle className="text-lg">
-                                    {isFilled ? 'Update Consult Details & Routine' : 'New Consult Form'}
+                                    {isFilled ? 'Edit Consult Details & Routine' : 'New Consult Form'}
                                   </CardTitle>
                                 </CardHeader>
                                 <CardContent className="p-0 sm:p-6">

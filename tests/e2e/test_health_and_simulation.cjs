@@ -98,19 +98,16 @@ runTest('HC-SIM-01', 'Simulation: WhatsApp send updates tracker_tasks, followups
   assert.ok(tableFile.includes('updatePatientStatus(patientId, { followup_sent_at: now })'), 'Must update patient followup_sent_at');
 });
 
-runTest('HC-SIM-02', 'Simulation: Active months restriction strictly enforces Sep, Oct, Nov across Tasks and Dashboard', () => {
+runTest('HC-SIM-02', 'Simulation: Rolling 3-month window dynamically supports upcoming months', () => {
   const tasksFile = fs.readFileSync(path.join(ROOT_DIR, 'src/features/tasks/index.tsx'), 'utf8');
-  const dashFile = fs.readFileSync(path.join(ROOT_DIR, 'src/features/dashboard/index.tsx'), 'utf8');
-  assert.ok(tasksFile.includes("ALLOWED_MONTH_KEYS = ['2026-11', '2026-10', '2026-09']"), 'Tasks must restrict to Sep, Oct, Nov');
-  assert.ok(dashFile.includes("'2026-11'") && dashFile.includes("'2026-10'") && dashFile.includes("'2026-09'"), 'Dashboard must restrict to Sep, Oct, Nov');
+  assert.ok(tasksFile.includes("getRollingMonthKeys(3)"), 'Tasks must dynamically generate rolling 3-month keys');
+  assert.ok(tasksFile.includes("ALLOWED_MONTH_KEYS"), 'Tasks must define ALLOWED_MONTH_KEYS');
 });
 
-runTest('HC-SIM-03', 'Simulation: GID export URL & cache v13 preserve dates after 12th Nov without collapsing into Nov 12', () => {
+runTest('HC-SIM-03', 'Simulation: Fast Supabase query without browser-side CSV overlay (Task 4)', () => {
   const tasksFile = fs.readFileSync(path.join(ROOT_DIR, 'src/features/tasks/index.tsx'), 'utf8');
-  assert.ok(tasksFile.includes('PHYSIO_GID_MAP'), 'Tasks must define PHYSIO_GID_MAP');
-  assert.ok(tasksFile.includes('export?format=csv&gid='), 'Tasks must fetch via export format csv with gid');
-  assert.ok(tasksFile.includes('medic_tasks_cache_v13'), 'Tasks must bump cache key to v13 to clear old collapsed cache');
-  assert.ok(tasksFile.includes("aishwarya: '592000750'"), 'Dr. Aishwarya must be mapped to gid 592000750');
+  assert.ok(!tasksFile.includes('export?format=csv&gid='), 'Tasks must not download CSV directly in the browser');
+  assert.ok(tasksFile.includes('getTrackerTasks'), 'Tasks must query Supabase tracker_tasks directly');
 });
 
 console.log('\n======================================================');

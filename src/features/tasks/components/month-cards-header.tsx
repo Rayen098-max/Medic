@@ -1,13 +1,14 @@
 import React from 'react'
-import { Calendar, Users, Send, ChevronRight, Layers } from 'lucide-react'
+import { Calendar, Users, Send, CheckCircle2, ChevronRight, Layers } from 'lucide-react'
 
 export interface MonthSummary {
   monthKey: string;          // e.g. "2026-10"
   monthName: string;         // e.g. "October 2026"
   totalAttended: number;     // Sum of session_done === 'Yes' in this month
-  sentCount: number;         // Sum of whatsapp sent or consult completed
-  pendingCount: number;      // totalAttended - sentCount
-  percentage: number;        // (sentCount / totalAttended) * 100
+  filledCount: number;       // Sum of consult forms filled (patient_id)
+  sentCount: number;         // Sum of whatsapp messages sent (whatsapp_sent_at)
+  pendingCount: number;      // totalAttended - filledCount
+  percentage: number;        // (filledCount / totalAttended) * 100
   timestamp: number;         // for sorting
   dateCount: number;         // number of consultation dates in this month
 }
@@ -35,18 +36,15 @@ export function MonthCardsHeader({
         </span>
       </div>
 
-      {/* Grid of Month Cards: Balanced 3-column layout for Sep, Oct, Nov */}
+      {/* Grid of Month Cards: Balanced 3-column layout */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {monthSummaries.map((summary) => {
-          const { monthKey, monthName, totalAttended, sentCount, pendingCount, percentage, dateCount } = summary;
+          const { monthKey, monthName, totalAttended, filledCount, sentCount, pendingCount, percentage, dateCount } = summary;
 
-          // Traffic light color code:
-          // Red: < 50%
-          // Amber: 50% - 99%
-          // Emerald: 100%
+          // Traffic light color code based on form completion:
           let statusBadgeClass = 'bg-red-500/10 text-red-500 border-red-500/20';
           let progressBgClass = 'bg-red-500';
-          let statusText = 'Pending';
+          let statusText = 'Pending Forms';
 
           if (percentage === 100) {
             statusBadgeClass = 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20';
@@ -86,7 +84,7 @@ export function MonthCardsHeader({
                   <span>{dateCount} active consult {dateCount === 1 ? 'date' : 'dates'}</span>
                 </div>
 
-                {/* Key Stats: Attended & Sent */}
+                {/* Key Stats: Attended, Forms Filled & WhatsApp Sent (Task 3 Split) */}
                 <div className="space-y-1.5 mb-3 bg-muted/30 p-2.5 rounded-lg border border-border/40">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground flex items-center gap-1.5">
@@ -96,9 +94,17 @@ export function MonthCardsHeader({
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground flex items-center gap-1.5">
-                      <Send className="h-3.5 w-3.5" /> Follow-ups Sent:
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Forms Filled:
                     </span>
                     <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {filledCount} / {totalAttended}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                      <Send className="h-3.5 w-3.5 text-cyan-500" /> WhatsApp Sent:
+                    </span>
+                    <span className="font-semibold text-cyan-600 dark:text-cyan-400">
                       {sentCount} / {totalAttended}
                     </span>
                   </div>
@@ -114,13 +120,13 @@ export function MonthCardsHeader({
                   />
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground font-medium">{percentage}% done</span>
+                  <span className="text-muted-foreground font-medium">{percentage}% forms ready</span>
                   {pendingCount > 0 ? (
                     <span className="text-amber-600 dark:text-amber-400 font-medium">
                       {pendingCount} left
                     </span>
                   ) : (
-                    <span className="text-emerald-500 font-medium">All Sent</span>
+                    <span className="text-emerald-500 font-medium">All Filled</span>
                   )}
                 </div>
 

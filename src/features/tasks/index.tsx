@@ -48,8 +48,20 @@ const PHYSIO_GID_MAP: Record<string, string> = {
   hritika: '1486502114',
 };
 
-// Strictly display only the active 3 months: September, October, and November
-export const ALLOWED_MONTH_KEYS = ['2026-11', '2026-10', '2026-09'];
+// Dynamically compute the rolling 3-month window from current date (e.g. ['2026-11', '2026-10', '2026-09'])
+export function getRollingMonthKeys(monthsCount = 3, refDate = new Date()): string[] {
+  const keys: string[] = [];
+  const d = new Date(refDate);
+  for (let i = 0; i < monthsCount; i++) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    keys.push(`${year}-${month}`);
+    d.setMonth(d.getMonth() - 1);
+  }
+  return keys;
+}
+
+export const ALLOWED_MONTH_KEYS = getRollingMonthKeys(3);
 
 const CACHE_KEY = 'medic_tasks_cache_v13';
 const CACHE_TIME_KEY = 'medic_tasks_cache_time_v13';
@@ -216,6 +228,16 @@ export function Tasks() {
   const [data, setData] = useState<TrackerRow[]>([])
   const [loading, setLoading] = useState(true)
   const [isFetching, setIsFetching] = useState(false)
+  const [lastSynced, setLastSynced] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(CACHE_TIME_KEY);
+      if (saved) {
+        const num = Number(saved);
+        return !isNaN(num) ? new Date(num).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : saved;
+      }
+    } catch (_) {}
+    return '';
+  })
   
   // 3-Level Navigation state
   const [viewMode, setViewMode] = useState<'months' | 'dates' | 'list'>('months')
@@ -245,7 +267,7 @@ export function Tasks() {
     }
 
     try {
-      // 2. Fetch from Supabase (authoritative for whatsapp_sent_at and patient_id)
+      // 2. Fetch from Supabase (fast, indexed authoritative source of truth)
       const supabaseTasks = await getTrackerTasks(profile);
       const attendedSupabase = (supabaseTasks || []).filter(t => {
         const done = String(t.session_done || '').trim().toLowerCase();
@@ -270,106 +292,16 @@ export function Tasks() {
         "Primary Category": t.primary_category || ''
       }));
 
-      // 3. In parallel, fetch the physio's Google Sheet tab to capture live / newly added rows
-      let tabName = 'Master Data';
-      let physioKey = '';
-      if (profile?.role === 'physio' && profile?.full_name) {
-        const clean = profile.full_name.toLowerCase();
-        const matched = KNOWN_PHYSIOS.find(p => clean.includes(p.toLowerCase()) || clean.includes(p.substring(0, 4).toLowerCase()));
-        if (matched) {
-          tabName = `Daily Tracker - ${matched}`;
-          physioKey = matched;
-        }
-      }
-
-      const mergedRows: TrackerRow[] = [...dbRows];
-
-      if (tabName !== 'Master Data') {
-        try {
-          const gid = physioKey ? PHYSIO_GID_MAP[physioKey.toLowerCase()] : null;
-          const csvUrl = gid
-            ? `https://docs.google.com/spreadsheets/d/1tKa5y8t7PxuqBTMJSwJRDLI9SJX5X00aeSZ8fcQwmsU/export?format=csv&gid=${gid}&_cb=${Date.now()}`
-            : `https://docs.google.com/spreadsheets/d/1tKa5y8t7PxuqBTMJSwJRDLI9SJX5X00aeSZ8fcQwmsU/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tabName)}&_cb=${Date.now()}`;
-          const sheetRes = await fetch(csvUrl, { cache: 'no-store' });
-          if (sheetRes.ok) {
-            const csv = await sheetRes.text();
-            const result = Papa.parse<any>(csv, {
-              header: true,
-              skipEmptyLines: true,
-              transformHeader: (h) => h.trim()
-            });
-
-            const firstRow = result.data[0] || {};
-            const allKeys = Object.keys(firstRow);
-            const dynamicDateKey = allKeys.find(k => /^dates?/i.test(k)) || 'Date';
-            const dynamicNameKey = allKeys.find(k => /customer\s*name|^name$/i.test(k)) || 'Customer Name';
-            const dynamicPhoneKey = allKeys.find(k => /customer\s*number|phone|number/i.test(k)) || 'Customer Number';
-            const dynamicDoneKey = allKeys.find(k => /session\s*done/i.test(k)) || 'Physio session Done';
-            const dynamicWhatsappKey = allKeys.find(k => /whatsapp/i.test(k));
-
-            let lastDate = '';
-            const headerDateMatch = dynamicDateKey.match(/(\d+[\/\-]\d+)/);
-            if (headerDateMatch) lastDate = headerDateMatch[1];
-
-            for (const r of result.data) {
-              const raw = r[dynamicDateKey] || r['Date'] || r['Dates'];
-              if (raw) {
-                const clean = String(raw).trim().replace(/\\/g, '/');
-                if (clean && !IGNORED_NON_DATES.includes(clean.toLowerCase())) {
-                  if (/\d+[\/\-\.]\d+/.test(clean) || !isNaN(new Date(clean).getTime())) {
-                    lastDate = clean;
-                  }
-                }
-              }
-
-              const nameVal = String(r[dynamicNameKey] || r['Customer Name'] || r['Name'] || '').trim();
-              const numVal = String(r[dynamicPhoneKey] || r['Customer Number'] || r['Number'] || r['Phone'] || '').replace(/\D/g, '');
-              const isAttended = String(r[dynamicDoneKey] || r['Physio session Done'] || r['Session Done'] || '').trim().toLowerCase() === 'yes';
-              const rawWa = dynamicWhatsappKey ? String(r[dynamicWhatsappKey] || '').trim().toLowerCase() : '';
-              const isWhatsappSent = rawWa.includes('yes');
-              const rawComments = r['Comments'] || r['Comments '] || r['Advice Given '] || r['Exercise and changes in lifestyle'] || '';
-              const rawPain = r['Customer Concern/Painpoint'] || r['Customer Concern/Painpoint '] || r['Concern'] || '';
-              const rawProduct = r['Product suggested'] || r['Product suggested '] || '';
-
-              if ((nameVal || numVal) && isAttended) {
-                const parsed = parseDateMetadata(lastDate, physioKey);
-                if (parsed.isoDate && ALLOWED_MONTH_KEYS.includes(parsed.monthKey)) {
-                  const cleanPhone = String(numVal || '').replace(/\D/g, '').slice(-10);
-                  const sheetRowId = (physioKey && cleanPhone) 
-                    ? `${physioKey.toLowerCase()}_${cleanPhone}_${parsed.isoDate}`
-                    : undefined;
-                  mergedRows.push({
-                    id: sheetRowId,
-                    Date: parsed.isoDate,
-                    "Physio Name": physioKey,
-                    "Customer Name": nameVal || 'Unknown',
-                    "Customer Number": numVal,
-                    "Physio session Done": 'Yes',
-                    whatsapp_sent_at: isWhatsappSent ? `${parsed.isoDate}T12:00:00.000Z` : null,
-                    Comments: rawComments,
-                    comments: rawComments,
-                    "Customer Concern/Painpoint": rawPain,
-                    pain_point: rawPain,
-                    "Product suggested": rawProduct,
-                    product_suggested: rawProduct
-                  });
-                }
-              }
-            }
-          }
-        } catch (sheetErr) {
-          console.warn("Could not fetch live sheet fallback, using Supabase rows:", sheetErr);
-        }
-      }
-
-      const deduplicated = deduplicateTasks(mergedRows);
+      const deduplicated = deduplicateTasks(dbRows);
       setData(deduplicated);
       localStorage.setItem(userCacheKey, JSON.stringify(deduplicated));
+      const syncTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setLastSynced(syncTime);
       localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
       setLoading(false);
       setIsFetching(false);
       if (force) {
-        toast.success("Tasks refreshed with live Google Sheet & Supabase data!");
+        toast.success("Tasks refreshed with fresh Supabase data!");
       }
     } catch (err) {
       console.error("Error fetching tasks:", err);
@@ -403,6 +335,7 @@ export function Tasks() {
       monthKey: string;
       monthName: string;
       totalAttended: number;
+      filledCount: number;
       sentCount: number;
       timestamp: number;
       datesSet: Set<string>;
@@ -417,6 +350,7 @@ export function Tasks() {
           monthKey,
           monthName,
           totalAttended: 0,
+          filledCount: 0,
           sentCount: 0,
           timestamp,
           datesSet: new Set<string>()
@@ -427,22 +361,25 @@ export function Tasks() {
       entry.totalAttended += 1;
       if (isoDate) entry.datesSet.add(isoDate);
 
-      const isSent = Boolean(task.whatsapp_sent_at || task.patient_id);
-      if (isSent) {
+      if (task.patient_id) {
+        entry.filledCount += 1;
+      }
+      if (task.whatsapp_sent_at) {
         entry.sentCount += 1;
       }
     });
 
     const list: MonthSummary[] = Array.from(monthMap.values()).map(m => {
-      const pendingCount = Math.max(0, m.totalAttended - m.sentCount);
+      const pendingCount = Math.max(0, m.totalAttended - m.filledCount);
       const percentage = m.totalAttended > 0
-        ? Math.round((m.sentCount / m.totalAttended) * 100)
+        ? Math.round((m.filledCount / m.totalAttended) * 100)
         : 0;
 
       return {
         monthKey: m.monthKey,
         monthName: m.monthName,
         totalAttended: m.totalAttended,
+        filledCount: m.filledCount,
         sentCount: m.sentCount,
         pendingCount,
         percentage,
@@ -465,6 +402,7 @@ export function Tasks() {
       dateKey: string;
       displayDate: string;
       totalAttended: number;
+      filledCount: number;
       sentCount: number;
       timestamp: number;
     }>();
@@ -480,6 +418,7 @@ export function Tasks() {
             dateKey: key,
             displayDate,
             totalAttended: 0,
+            filledCount: 0,
             sentCount: 0,
             timestamp
           });
@@ -488,22 +427,25 @@ export function Tasks() {
         const entry = dateMap.get(key)!;
         entry.totalAttended += 1;
 
-        const isSent = Boolean(task.whatsapp_sent_at || task.patient_id);
-        if (isSent) {
+        if (task.patient_id) {
+          entry.filledCount += 1;
+        }
+        if (task.whatsapp_sent_at) {
           entry.sentCount += 1;
         }
       });
 
     const list: DateSummary[] = Array.from(dateMap.values()).map(d => {
-      const pendingCount = Math.max(0, d.totalAttended - d.sentCount);
+      const pendingCount = Math.max(0, d.totalAttended - d.filledCount);
       const percentage = d.totalAttended > 0
-        ? Math.round((d.sentCount / d.totalAttended) * 100)
+        ? Math.round((d.filledCount / d.totalAttended) * 100)
         : 0;
 
       return {
         dateKey: d.dateKey,
         displayDate: d.displayDate,
         totalAttended: d.totalAttended,
+        filledCount: d.filledCount,
         sentCount: d.sentCount,
         pendingCount,
         percentage,
@@ -557,15 +499,21 @@ export function Tasks() {
     <>
       <Header fixed>
         <Search className='me-auto' />
+        {lastSynced && (
+          <span className="text-xs text-muted-foreground mr-1 hidden sm:inline-block">
+            Last synced: <span className="font-medium text-foreground">{lastSynced}</span>
+          </span>
+        )}
         <Button 
-          variant='ghost' 
-          size='icon' 
-          className='scale-95 rounded-full' 
+          variant='outline' 
+          size='sm' 
+          className='gap-1.5 h-8 text-xs font-semibold cursor-pointer' 
           onClick={() => fetchTasks(true)} 
           disabled={isFetching}
-          title="Fetch fresh data from Supabase"
+          title="Fetch fresh tasks from Supabase"
         >
-          <RefreshCw size={18} className={isFetching ? "animate-spin" : ""} />
+          <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
+          <span>{isFetching ? "Syncing..." : "Refresh Tasks"}</span>
         </Button>
         <ThemeSwitch />
         <ConfigDrawer />
@@ -675,15 +623,19 @@ export function Tasks() {
                         <Users className="h-3.5 w-3.5" /> {activeDateMeta.totalAttended} Attended
                       </span>
                       <span className="text-emerald-500 flex items-center gap-1 font-semibold">
-                        <Send className="h-3.5 w-3.5" /> {activeDateMeta.sentCount} Sent
+                        <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-0.5"></span>
+                        {activeDateMeta.filledCount} Forms Filled
+                      </span>
+                      <span className="text-cyan-500 flex items-center gap-1 font-semibold">
+                        <Send className="h-3.5 w-3.5" /> {activeDateMeta.sentCount} WhatsApp Sent
                       </span>
                       {activeDateMeta.pendingCount > 0 ? (
                         <span className="bg-amber-500/10 text-amber-500 border border-amber-500/20 px-2 py-0.5 rounded-full font-semibold text-[11px]">
-                          {activeDateMeta.pendingCount} Pending
+                          {activeDateMeta.pendingCount} Pending Forms
                         </span>
                       ) : (
                         <span className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 px-2 py-0.5 rounded-full font-semibold text-[11px]">
-                          All Completed
+                          All Forms Filled
                         </span>
                       )}
                     </div>

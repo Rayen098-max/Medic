@@ -8,16 +8,31 @@ export const supabase = supabaseUrl && supabaseUrl !== 'your_supabase_project_ur
   ? createClient(supabaseUrl, supabaseKey) 
   : null;
 
-export const getPatients = async () => {
+export const getPatients = async (profile = null) => {
   if (!supabase) throw new Error("Supabase is not configured.");
-  const { data, error } = await supabase
+  const selectFields = 'id, name, phone, consultDate, tracker_id, physio_id, painArea, painPointId, sleepPosition, conditionNotes, customConditions, followup_sent_at, created_at, updated_at';
+  
+  let query = supabase
     .from('patients')
-    .select('*')
-    .is('deleted_at', null)
-    .order('consultDate', { ascending: false });
+    .select(selectFields)
+    .is('deleted_at', null);
+
+  // If logged-in physio (not admin), scoped to own patients (Task 9)
+  if (profile && profile.role !== 'admin' && profile.id) {
+    query = query.eq('physio_id', profile.id);
+  }
+
+  // Filter to rolling 3-month window for performance (Task 4)
+  const startDate = getRolling3MonthStartDate();
+  query = query.gte('consultDate', startDate);
+
+  const { data, error } = await query.order('consultDate', { ascending: false });
     
-  if (error) throw error;
-  return data;
+  if (error) {
+    console.error("Error fetching patients:", error.message);
+    throw error;
+  }
+  return data || [];
 };
 
 export const addPatient = async (patient) => {
@@ -47,19 +62,33 @@ export const upsertPatient = async (patient, existingId = null) => {
   return await addPatient(patient);
 };
 
+export const getRolling3MonthStartDate = (refDate = new Date()) => {
+  const d = new Date(refDate);
+  // Go back 2 months to get a 3-month window including current month
+  d.setMonth(d.getMonth() - 2);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}-01`;
+};
+
 export const getTrackerTasks = async (physioProfile) => {
   if (!supabase) throw new Error("Supabase is not configured.");
   
+  const startDate = getRolling3MonthStartDate();
   const allRows = [];
   const pageSize = 1000;
   let from = 0;
   let hasMore = true;
 
+  const selectFields = 'id, consult_date, physio_name, physio_id, customer_name, customer_phone, session_done, patient_id, whatsapp_sent_at, comments, pain_point, product_suggested, primary_category';
+
   while (hasMore) {
     let query = supabase
       .from('tracker_tasks')
-      .select('*')
-      .eq('is_deleted', false);
+      .select(selectFields)
+      .eq('is_deleted', false)
+      .eq('session_done', 'Yes')
+      .gte('consult_date', startDate);
 
     // If physio, filter for their tasks
     if (physioProfile && physioProfile.role === 'physio') {
@@ -95,7 +124,7 @@ export const getTrackerTasks = async (physioProfile) => {
     }
 
     // Safety ceiling
-    if (allRows.length >= 20000) {
+    if (allRows.length >= 10000) {
       break;
     }
   }
@@ -104,9 +133,11 @@ export const getTrackerTasks = async (physioProfile) => {
 };
 
 export const linkTaskToPatient = async (taskId, patientId, metadata = {}) => {
-  if (!supabase || !patientId) return;
+  if (!supabase || !patientId) return false;
   const now = new Date().toISOString();
   try {
+    let updated = false;
+
     // 1. Direct update if valid taskId provided
     if (taskId) {
       const { data, error } = await supabase
@@ -115,33 +146,62 @@ export const linkTaskToPatient = async (taskId, patientId, metadata = {}) => {
         .eq('id', taskId)
         .select('id');
       if (!error && Array.isArray(data) && data.length > 0) {
-        return;
+        updated = true;
       }
     }
 
-    // 2. Fallback matching by consult_date and phone or name
-    const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
-    const dateStr = metadata.date || '';
-    if (cleanPhone && dateStr) {
-      await supabase
-        .from('tracker_tasks')
-        .update({ patient_id: patientId, updated_at: now })
-        .eq('consult_date', dateStr)
-        .ilike('customer_phone', `%${cleanPhone}%`);
-    } else if (cleanPhone) {
-      await supabase
-        .from('tracker_tasks')
-        .update({ patient_id: patientId, updated_at: now })
-        .ilike('customer_phone', `%${cleanPhone}%`);
-    } else if (metadata.name && dateStr) {
-      await supabase
-        .from('tracker_tasks')
-        .update({ patient_id: patientId, updated_at: now })
-        .eq('consult_date', dateStr)
-        .ilike('customer_name', `%${String(metadata.name).trim()}%`);
+    // 2. Fallback matching by consult_date and phone
+    if (!updated) {
+      const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
+      const dateStr = metadata.date || '';
+      if (cleanPhone && dateStr) {
+        const { data, error } = await supabase
+          .from('tracker_tasks')
+          .update({ patient_id: patientId, updated_at: now })
+          .eq('consult_date', dateStr)
+          .ilike('customer_phone', `%${cleanPhone}%`)
+          .select('id');
+        if (!error && Array.isArray(data) && data.length > 0) {
+          updated = true;
+        }
+      }
     }
+
+    // 3. Task 3 Requirement: If none matched, UPSERT a tracker_tasks row so changes are guaranteed to persist
+    if (!updated) {
+      const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
+      const dateStr = metadata.date || new Date().toISOString().slice(0, 10);
+      const name = metadata.name || 'Unknown';
+      const physioId = metadata.physio_id || null;
+      const physioName = metadata.physio_name || 'Physio';
+      const fallbackId = taskId || `${physioName}_${cleanPhone || name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${dateStr}`;
+
+      const { data, error } = await supabase
+        .from('tracker_tasks')
+        .upsert({
+          id: fallbackId,
+          physio_id: physioId,
+          physio_name: physioName,
+          customer_name: name,
+          customer_phone: cleanPhone || metadata.phone || '',
+          consult_date: dateStr,
+          session_done: 'Yes',
+          patient_id: patientId,
+          updated_at: now
+        }, { onConflict: 'id' })
+        .select('id');
+
+      if (error) {
+        console.error("Failed to upsert tracker_task on link:", error);
+        throw new Error("Could not link consult to task list: " + error.message);
+      }
+      updated = true;
+    }
+
+    return true;
   } catch (err) {
-    console.warn("Error linking task to patient in Supabase:", err);
+    console.error("Error linking task to patient in Supabase:", err);
+    throw err;
   }
 };
 
@@ -157,10 +217,24 @@ export const softDeleteTrackerTask = async (taskId) => {
   }
 };
 
+export const restoreTrackerTask = async (taskId) => {
+  if (!supabase || !taskId) return;
+  try {
+    await supabase
+      .from('tracker_tasks')
+      .update({ is_deleted: false, updated_at: new Date().toISOString() })
+      .eq('id', taskId);
+  } catch (err) {
+    console.warn("Error restoring task in Supabase:", err);
+  }
+};
+
 export const markTaskWhatsAppSent = async (taskId, metadata = {}) => {
-  if (!supabase) return;
+  if (!supabase) return false;
   const now = new Date().toISOString();
   try {
+    let updated = false;
+
     // 1. Update by primary taskId if provided
     if (taskId) {
       const { data, error } = await supabase
@@ -169,28 +243,62 @@ export const markTaskWhatsAppSent = async (taskId, metadata = {}) => {
         .eq('id', taskId)
         .select('id');
       if (!error && Array.isArray(data) && data.length > 0) {
-        return;
+        updated = true;
       }
     }
 
-    // 2. Fallback matching by consult_date and phone or name
-    const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
-    const dateStr = metadata.date || '';
-    if (cleanPhone && dateStr) {
-      await supabase
-        .from('tracker_tasks')
-        .update({ whatsapp_sent_at: now, updated_at: now })
-        .eq('consult_date', dateStr)
-        .ilike('customer_phone', `%${cleanPhone}%`);
-    } else if (metadata.name && dateStr) {
-      await supabase
-        .from('tracker_tasks')
-        .update({ whatsapp_sent_at: now, updated_at: now })
-        .eq('consult_date', dateStr)
-        .ilike('customer_name', `%${String(metadata.name).trim()}%`);
+    // 2. Fallback matching by consult_date and phone
+    if (!updated) {
+      const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
+      const dateStr = metadata.date || '';
+      if (cleanPhone && dateStr) {
+        const { data, error } = await supabase
+          .from('tracker_tasks')
+          .update({ whatsapp_sent_at: now, updated_at: now })
+          .eq('consult_date', dateStr)
+          .ilike('customer_phone', `%${cleanPhone}%`)
+          .select('id');
+        if (!error && Array.isArray(data) && data.length > 0) {
+          updated = true;
+        }
+      }
     }
+
+    // 3. Task 3 Requirement: If none matched, UPSERT a tracker_tasks row
+    if (!updated) {
+      const cleanPhone = metadata.phone ? String(metadata.phone).replace(/\D/g, '').slice(-10) : '';
+      const dateStr = metadata.date || new Date().toISOString().slice(0, 10);
+      const name = metadata.name || 'Unknown';
+      const physioId = metadata.physio_id || null;
+      const physioName = metadata.physio_name || 'Physio';
+      const fallbackId = taskId || `${physioName}_${cleanPhone || name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${dateStr}`;
+
+      const { data, error } = await supabase
+        .from('tracker_tasks')
+        .upsert({
+          id: fallbackId,
+          physio_id: physioId,
+          physio_name: physioName,
+          customer_name: name,
+          customer_phone: cleanPhone || metadata.phone || '',
+          consult_date: dateStr,
+          session_done: 'Yes',
+          whatsapp_sent_at: now,
+          updated_at: now
+        }, { onConflict: 'id' })
+        .select('id');
+
+      if (error) {
+        console.error("Failed to mark WhatsApp sent in tracker_tasks:", error);
+        throw new Error("Could not record WhatsApp sent status: " + error.message);
+      }
+      updated = true;
+    }
+
+    return true;
   } catch (err) {
-    console.warn("Error updating task whatsapp status:", err);
+    console.error("Error updating task whatsapp status:", err);
+    throw err;
   }
 };
 

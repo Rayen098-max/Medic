@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Camera, ArrowLeft, Loader2, Plus, X } from 'lucide-react';
+import { Camera, ArrowLeft, Loader2, Plus, X, Search, ChevronDown, ChevronRight, Check, Sparkles } from 'lucide-react';
 import { z } from 'zod';
-import { addPatient, upsertPatient, linkTaskToPatient, getExercises } from '../utils/db';
+import { addPatient, upsertPatient, linkTaskToPatient, getExercises, getPatientById } from '../utils/db';
 import { useAuth } from '../context/AuthContext';
 import painPointsData from '../data/painPoints.json';
 
@@ -11,6 +11,37 @@ const formSchema = z.object({
   phone: z.string().min(5, "Phone is required"),
   consultDate: z.string().min(1, "Consult date is required"),
 });
+
+function compressImageFile(file, maxWidth = 800, quality = 0.7) {
+  return new Promise((resolve) => {
+    if (!file || !file.type.startsWith('image/')) {
+      resolve(null);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => resolve(e.target.result);
+      img.src = e.target.result;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
 
 function formatConsultDateToISO(rawDate) {
   if (!rawDate) return new Date().toISOString();
@@ -49,7 +80,19 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
   const getInitialPainPoints = () => {
     if (!initialData) return [];
-    if (initialData.painPointId) return String(initialData.painPointId).split(',').filter(Boolean);
+    if (initialData.painPointId) {
+      const raw = String(initialData.painPointId);
+      const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+      const valid = parts.filter(id => painPointsData.some(p => p.id === id));
+      if (valid.length > 0) return valid;
+      const lower = raw.toLowerCase();
+      const matched = painPointsData.find(p => 
+        p.id.toLowerCase() === lower || 
+        p.name.toLowerCase().includes(lower) || 
+        lower.includes(p.name.toLowerCase())
+      );
+      if (matched) return [matched.id];
+    }
     if (Array.isArray(initialData.painPointIds)) return initialData.painPointIds;
     return [];
   };
@@ -137,6 +180,8 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
   const [availableExercises, setAvailableExercises] = useState([]);
   const [isDraftActive, setIsDraftActive] = useState(Boolean(initialDraft));
   const [lastSavedTime, setLastSavedTime] = useState(initialDraft?.savedAt || null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [expandedZones, setExpandedZones] = useState({});
 
   const prevTargetKeyRef = React.useRef(targetKey);
   const prevInitialDataIdRef = React.useRef(initialData?.id);
@@ -278,6 +323,89 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     return () => clearTimeout(timer);
   }, [formData, exercises, customConditions, conditionNotes, whatsappMessage, draftStorageKey, isDraftActive]);
 
+  // Ensure full record (exercises & notes) is loaded if opened with existing patientId
+  React.useEffect(() => {
+    if (initialData?.id && (!exercises || exercises.length === 0)) {
+      getPatientById(initialData.id)
+        .then(p => {
+          if (p) {
+            if (p.recommendedExercises && Array.isArray(p.recommendedExercises) && p.recommendedExercises.length > 0) {
+              _setExercises(p.recommendedExercises);
+            }
+            if (p.conditionNotes && typeof p.conditionNotes === 'object') {
+              _setConditionNotes(prev => ({ ...p.conditionNotes, ...prev }));
+            }
+            if (p.customConditions && Array.isArray(p.customConditions) && p.customConditions.length > 0) {
+              _setCustomConditions(p.customConditions);
+            }
+            if (p.conditionNotes?.whatsappMessage && !whatsappMessage) {
+              _setWhatsappMessage(p.conditionNotes.whatsappMessage);
+            }
+          }
+        })
+        .catch(console.warn);
+    }
+  }, [initialData?.id]);
+
+  // Synchronous flush on visibility change (switching tabs) or beforeunload
+  React.useEffect(() => {
+    const handleSyncSave = () => {
+      if (!hasUserEditedRef.current && !isDraftActive) return;
+      const hasContent = 
+        Boolean(formData.name || formData.phone || formData.painPointIds?.length > 0) ||
+        exercises.length > 0 ||
+        customConditions.length > 0 ||
+        Object.keys(conditionNotes).length > 0 ||
+        Boolean(whatsappMessage);
+
+      if (hasContent) {
+        const payload = {
+          formData,
+          exercises,
+          customConditions,
+          conditionNotes,
+          whatsappMessage,
+          savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        try {
+          localStorage.setItem(draftStorageKey, JSON.stringify(payload));
+          setIsDraftActive(true);
+        } catch (e) {
+          console.warn("Could not save draft on tab switch:", e);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleSyncSave);
+    window.addEventListener('beforeunload', handleSyncSave);
+    return () => {
+      document.removeEventListener('visibilitychange', handleSyncSave);
+      window.removeEventListener('beforeunload', handleSyncSave);
+    };
+  }, [formData, exercises, customConditions, conditionNotes, whatsappMessage, draftStorageKey, isDraftActive]);
+
+  // Calculate suggested exercises based on selected condition zones
+  const suggestedExercises = useMemo(() => {
+    if (!availableExercises || availableExercises.length === 0) return [];
+    const selectedZones = new Set();
+    formData.painPointIds.forEach(id => {
+      const pt = painPointsData.find(p => p.id === id);
+      if (pt?.zone) selectedZones.add(pt.zone.toLowerCase().trim());
+    });
+    customConditions.forEach(c => {
+      if (c.zone) selectedZones.add(c.zone.toLowerCase().trim());
+    });
+    if (selectedZones.size === 0) return [];
+
+    return availableExercises.filter(ex => {
+      const exZone = (ex.zone || ex.category || '').toLowerCase();
+      const exName = (ex.name || '').toLowerCase();
+      return Array.from(selectedZones).some(z => 
+        exZone.includes(z) || z.includes(exZone) || exName.includes(z)
+      );
+    }).slice(0, 8);
+  }, [formData.painPointIds, customConditions, availableExercises]);
+
   const handleDiscardDraft = () => {
     if (window.confirm("Discard draft and restore original data from sheet?")) {
       try {
@@ -329,16 +457,15 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     fetchExercises();
   }, []);
 
-  const handleImageUpload = (index, e) => {
-    const file = e.target.files[0];
+  const handleImageUpload = async (index, e) => {
+    const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
+      const compressed = await compressImageFile(file, 800, 0.7);
+      if (compressed) {
         const newExercises = [...exercises];
-        newExercises[index].image = reader.result;
+        newExercises[index].image = compressed;
         setExercises(newExercises);
-      };
-      reader.readAsDataURL(file);
+      }
     }
   };
 
@@ -599,43 +726,94 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
           </div>
         )}
 
-        <div className="max-h-[250px] overflow-y-auto rounded-xl border border-border/70 bg-card/40 p-3.5 space-y-4">
+        {/* Real-time Condition Search (Task 10 Requirement) */}
+        <div className="relative mb-3">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search conditions (e.g. Cervical, Sciatica, Disc, Knee)..."
+            className="w-full pl-9 pr-8 py-2 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none placeholder:text-muted-foreground"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+
+        {/* Collapsible Accordion by Body Part (Task 10 Requirement) */}
+        <div className="max-h-[300px] overflow-y-auto rounded-xl border border-border/70 bg-card/40 p-2 space-y-2">
           {Object.entries(painPointsData.reduce((acc, point) => {
             if (!acc[point.zone]) acc[point.zone] = [];
             acc[point.zone].push(point);
             return acc;
-          }, {})).map(([zoneName, points]) => (
-            <div key={zoneName}>
-              <div className="text-xs font-bold text-primary uppercase tracking-wider pb-1 mb-2 border-b border-border/40">{zoneName}</div>
-              <div className="space-y-1.5">
-                {points.map(p => (
-                  <label key={p.id} className="flex items-center gap-3 cursor-pointer text-sm text-foreground hover:text-primary transition-colors py-0.5">
-                    <input 
-                      type="checkbox" 
-                      checked={formData.painPointIds.includes(p.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          // Check if another point in this zoneName is already selected
-                          const existingInZone = formData.painPointIds.find(id => points.find(pt => pt.id === id));
-                          
-                          let newIds = [...formData.painPointIds];
-                          if (existingInZone) {
-                            alert(`You can only select one condition for the ${zoneName}. Replacing previous selection.`);
-                            newIds = newIds.filter(id => id !== existingInZone);
-                          }
-                          setFormData({...formData, painPointIds: [...newIds, p.id]});
-                        } else {
-                          setFormData({...formData, painPointIds: formData.painPointIds.filter(id => id !== p.id)});
-                        }
-                      }}
-                      className="size-4.5 rounded border-input text-primary accent-primary cursor-pointer"
-                    />
-                    <span className="font-medium">{p.id} - {p.name}</span>
-                  </label>
-                ))}
+          }, {})).map(([zoneName, points]) => {
+            const filteredPoints = points.filter(p => {
+              if (!searchTerm) return true;
+              const term = searchTerm.toLowerCase();
+              return p.name.toLowerCase().includes(term) || p.id.toLowerCase().includes(term);
+            });
+
+            if (filteredPoints.length === 0) return null;
+
+            const selectedCount = points.filter(p => formData.painPointIds.includes(p.id)).length;
+            const isAutoExpanded = Boolean(searchTerm) || selectedCount > 0;
+            const isExpanded = expandedZones[zoneName] !== undefined ? expandedZones[zoneName] : isAutoExpanded;
+
+            return (
+              <div key={zoneName} className="rounded-lg border border-border/50 bg-card/60 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setExpandedZones(prev => ({ ...prev, [zoneName]: !isExpanded }))}
+                  className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    {isExpanded ? <ChevronDown size={14} className="text-primary" /> : <ChevronRight size={14} className="text-muted-foreground" />}
+                    <span className="text-xs font-bold text-foreground uppercase tracking-wider">{zoneName}</span>
+                    <span className="text-[10px] text-muted-foreground">({filteredPoints.length})</span>
+                  </div>
+                  {selectedCount > 0 && (
+                    <span className="text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                      {selectedCount} selected
+                    </span>
+                  )}
+                </button>
+
+                {isExpanded && (
+                  <div className="p-3 pt-1 border-t border-border/40 space-y-1.5 bg-background/30">
+                    {filteredPoints.map(p => (
+                      <label key={p.id} className="flex items-center gap-3 cursor-pointer text-sm text-foreground hover:text-primary transition-colors py-1">
+                        <input 
+                          type="checkbox" 
+                          checked={formData.painPointIds.includes(p.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              const existingInZone = formData.painPointIds.find(id => points.find(pt => pt.id === id));
+                              let newIds = [...formData.painPointIds];
+                              if (existingInZone) {
+                                newIds = newIds.filter(id => id !== existingInZone);
+                              }
+                              setFormData({...formData, painPointIds: [...newIds, p.id]});
+                            } else {
+                              setFormData({...formData, painPointIds: formData.painPointIds.filter(id => id !== p.id)});
+                            }
+                          }}
+                          className="size-4 rounded border-input text-primary accent-primary cursor-pointer"
+                        />
+                        <span className="font-medium text-xs sm:text-sm">{p.id} - {p.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -674,6 +852,50 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
       <div>
         <label className="block text-sm font-semibold text-foreground mb-3">Recommended Exercises (Optional)</label>
+        
+        {/* Suggested Exercises based on Condition Zone (Task 10 Requirement) */}
+        {suggestedExercises.length > 0 && (
+          <div className="mb-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-primary mb-2">
+              <Sparkles size={14} />
+              <span>Suggested Exercises for Selected Conditions (Click to add):</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {suggestedExercises.map(s => {
+                const isAlreadyAdded = exercises.some(ex => ex.name?.toLowerCase() === s.name?.toLowerCase());
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    disabled={isAlreadyAdded}
+                    onClick={() => {
+                      if (!isAlreadyAdded) {
+                        setExercises([...exercises, {
+                          name: s.name,
+                          image: s.image_url || '',
+                          instructions: s.instructions || '',
+                          duration: '5',
+                          sets: '10',
+                          week: '1',
+                          customPlan: ''
+                        }]);
+                      }
+                    }}
+                    className={`text-xs px-2.5 py-1 rounded-full border transition-all flex items-center gap-1 cursor-pointer ${
+                      isAlreadyAdded 
+                        ? 'bg-muted/40 text-muted-foreground border-border/50 cursor-default opacity-60' 
+                        : 'bg-card text-foreground border-primary/30 hover:border-primary hover:bg-primary/10'
+                    }`}
+                  >
+                    {isAlreadyAdded ? <Check size={11} className="text-emerald-500" /> : <Plus size={11} className="text-primary" />}
+                    <span>{s.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {exercises.map((ex, i) => (
           <div key={i} className="p-4 rounded-xl bg-card/60 dark:bg-card/40 border border-border/80 shadow-xs mb-3 relative space-y-3">
             <button 

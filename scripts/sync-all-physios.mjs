@@ -3,48 +3,55 @@ import Papa from 'papaparse';
 const SUPABASE_URL = "https://bkifvxbtisntaewelsng.supabase.co";
 const SUPABASE_SERVICE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJraWZ2eGJ0aXNudGFld2Vsc25nIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4NTgzNDQ3NywiZXhwIjoyMTAxNDEwNDc3fQ.lPV0SuP5IkuZ_9StjqZ-gJR4hekQtd_-V3p6mTDVejY";
 
-const TAB_PHYSIO_MAPPING = {
+export const TAB_PHYSIO_MAPPING = {
   "Daily Tracker - Gursheen": {
     physio_name: "Gursheen",
     physio_id: "3910311c-199a-404d-9019-e522dafbf933",
     full_name: "Dr. Gursheen Kaur",
-    gid: "1015773157"
+    gid: "1015773157",
+    date_format: "dd/mm"
   },
   "Daily Tracker - Dipti": {
     physio_name: "Dipti",
     physio_id: "f6b905a4-0c6f-40fb-8556-3c8ce718d59d",
     full_name: "Dr. Dipti Mestry",
-    gid: "1694551009"
+    gid: "1694551009",
+    date_format: "dd/mm"
   },
   "Daily Tracker - Aishwarya": {
     physio_name: "Aishwarya",
     physio_id: "272e746c-eff9-4900-a846-d0f668ef628f",
     full_name: "Dr. Aishwarya Panchal",
-    gid: "592000750"
+    gid: "592000750",
+    date_format: "dd/mm"
   },
   "Daily Tracker - Rutuja": {
     physio_name: "Rutuja",
     physio_id: "73088240-d78a-4010-9dbb-b1ae57754fd4",
     full_name: "Dr. Rutuja Tulaskar",
-    gid: "139271502"
+    gid: "139271502",
+    date_format: "dd/mm"
   },
   "Daily Tracker - Pooja": {
     physio_name: "Pooja",
     physio_id: "416c3316-2885-4268-b4b0-544b2b3dc69c",
     full_name: "Dr. Pooja Seema",
-    gid: "785897241"
+    gid: "785897241",
+    date_format: "dd/mm"
   },
   "Daily Tracker - Kritika": {
     physio_name: "Kritika",
     physio_id: "c64339d0-eb42-4fd7-9f2b-c4752e4634f8",
     full_name: "Dr. Kritika Gawand",
-    gid: "1945751605"
+    gid: "1945751605",
+    date_format: "mm/dd"
   },
   "Daily Tracker - Hritika": {
     physio_name: "Hritika",
     physio_id: "df3cf918-2e16-4be4-af83-57d17501b646",
     full_name: "Dr. Hritika Chavan",
-    gid: "1486502114"
+    gid: "1486502114",
+    date_format: "dd/mm"
   }
 };
 
@@ -53,51 +60,125 @@ const IGNORED_NON_DATES = [
   'dates', 'date', 'lbp', 'na', 'n/a', '', 'yes', 'no'
 ];
 
-export function parseStandardDate(raw, physioName = '') {
+/**
+ * Standardize date with real future date guard in Asia/Kolkata timezone.
+ * Skips only if isoDate is > 1 day after today.
+ * If no year is present, infers current year (or previous year if > 1 day in future).
+ */
+export function parseStandardDate(raw, physioName = '', dateFormat = 'dd/mm', now = new Date()) {
   if (!raw) return { isoDate: '', displayDate: 'No Date', monthKey: '', monthName: '', timestamp: 0 };
-  let str = String(raw).trim().replace(/\\/g, '/');
-  
-  // Format 1: DD/MM or MM/DD or DD/MM/YYYY
-  const slashParts = str.split(/[\/\-\.]/);
+  const cleanStr = String(raw).trim().replace(/\\/g, '/');
+  if (IGNORED_NON_DATES.includes(cleanStr.toLowerCase())) {
+    return { isoDate: '', displayDate: cleanStr, monthKey: 'Other', monthName: 'Other', timestamp: 0 };
+  }
+
+  // Current date & tomorrow in Asia/Kolkata
+  const kolkataDateStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(now);
+
+  const [tYear, tMonth, tDay] = kolkataDateStr.split('-').map(Number);
+  const todayUtc = new Date(Date.UTC(tYear, tMonth - 1, tDay));
+  const tomorrowUtc = new Date(todayUtc.getTime() + 24 * 60 * 60 * 1000);
+  const maxAllowedIso = tomorrowUtc.toISOString().slice(0, 10);
+
+  // 1. Check ISO YYYY-MM-DD
+  const isoMatch = cleanStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10);
+    const d = parseInt(isoMatch[3], 10);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      const isoDate = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (isoDate > maxAllowedIso) {
+        return { isoDate: '', displayDate: '', monthKey: 'future', monthName: 'Future', timestamp: 0 };
+      }
+      const dt = new Date(y, m - 1, d);
+      return {
+        isoDate,
+        displayDate: dt.toLocaleDateString('en-US', { day: 'numeric', month: 'short' }),
+        monthKey: `${y}-${String(m).padStart(2, '0')}`,
+        monthName: dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+        timestamp: dt.getTime()
+      };
+    }
+  }
+
+  // 2. Check DD/MM or MM/DD or DD/MM/YYYY
+  const slashParts = cleanStr.split(/[\/\-\.]/);
   if (slashParts.length >= 2) {
     const p1 = parseInt(slashParts[0], 10);
     const p2 = parseInt(slashParts[1], 10);
-    const p3 = slashParts.length >= 3 ? parseInt(slashParts[2], 10) : 2026;
-    const year = p3 < 100 ? 2000 + p3 : p3;
+    if (!isNaN(p1) && !isNaN(p2)) {
+      const isMmDd = dateFormat === 'mm/dd' || String(physioName).toLowerCase().includes('kritika');
+      const m = isMmDd ? p1 : p2;
+      const d = isMmDd ? p2 : p1;
 
-    // Dr. Kritika writes Month / Day / Year (MM/DD/YYYY)
-    // All other physios (Gursheen, Dipti, Rutuja, Pooja, Hritika, Aishwarya) write Day / Month (DD/MM)
-    const isKritika = String(physioName).toLowerCase().includes('kritika');
-    const month = isKritika ? p1 : p2;
-    const day = isKritika ? p2 : p1;
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        let year;
+        if (slashParts.length >= 3) {
+          const p3 = parseInt(slashParts[2], 10);
+          year = p3 < 100 ? 2000 + p3 : p3;
+        } else {
+          // Infer year: try current year, fallback to previous year if > 1 day in future
+          year = tYear;
+          const candidateIso = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          if (candidateIso > maxAllowedIso) {
+            year = tYear - 1;
+          }
+        }
 
-    // Reject unparseable or out-of-range dates
-    if (year >= 2024 && year <= 2027 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      const dt = new Date(year, month - 1, day);
-      const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-      const monthName = dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-      const displayDate = dt.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
-      return { isoDate, displayDate, monthKey, monthName, timestamp: dt.getTime() };
+        const isoDate = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        if (isoDate > maxAllowedIso) {
+          return { isoDate: '', displayDate: '', monthKey: 'future', monthName: 'Future', timestamp: 0 };
+        }
+
+        const dt = new Date(year, m - 1, d);
+        return {
+          isoDate,
+          displayDate: dt.toLocaleDateString('en-US', { day: 'numeric', month: 'short' }),
+          monthKey: `${year}-${String(m).padStart(2, '0')}`,
+          monthName: dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+          timestamp: dt.getTime()
+        };
+      }
     }
   }
 
-  // Format 2: JS Date string e.g. "Sat Oct 10 2026..." or ISO string
-  const dt = new Date(str);
-  if (!isNaN(dt.getTime())) {
-    const year = dt.getFullYear();
-    const month = dt.getMonth() + 1;
-    const day = dt.getDate();
-    if (year >= 2024 && year <= 2027 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-      const monthName = dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-      const displayDate = dt.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
-      return { isoDate, displayDate, monthKey, monthName, timestamp: dt.getTime() };
+  return { isoDate: '', displayDate: cleanStr, monthKey: 'Other', monthName: 'Other', timestamp: 0 };
+}
+
+/**
+ * Cleans customer phone number according to Task 6:
+ * Splits on /, , or whitespace, keeps first valid 10-digit number, strips +91 or leading 0.
+ */
+export function cleanCustomerPhone(raw) {
+  if (!raw) return { primaryPhone: '', altPhone: '' };
+  const str = String(raw).trim();
+  // Split on delimiters
+  const tokens = str.split(/[\/,\s|;]+/).map(t => t.replace(/\D/g, '')).filter(Boolean);
+  const validPhones = [];
+
+  for (let token of tokens) {
+    if (token.startsWith('91') && token.length === 12) {
+      token = token.slice(2);
+    } else if (token.startsWith('0') && token.length === 11) {
+      token = token.slice(1);
+    }
+    if (token.length === 10) {
+      validPhones.push(token);
+    } else if (token.length > 10) {
+      validPhones.push(token.slice(-10));
     }
   }
 
-  return { isoDate: '', displayDate: str, monthKey: 'Other', monthName: 'Other', timestamp: 0 };
+  return {
+    primaryPhone: validPhones[0] || (tokens[0] ? tokens[0].slice(-10) : ''),
+    altPhone: validPhones.slice(1).join(', ')
+  };
 }
 
 async function fetchTabCsv(tabName, gid) {
@@ -135,43 +216,41 @@ async function sendBatchToSupabase(records, retries = 5) {
   }
 }
 
-async function main() {
-  console.log("=== STARTING FULL CLEAN SYNC WITH STANDARDIZED DATES ===");
-  
+export async function syncAllPhysios() {
+  console.log("=== STARTING FULL SYNC FOR ALL PHYSIOS (TASK 1) ===");
+
   // 1. Fetch and preserve existing follow-up status (patient_id and whatsapp_sent_at)
   console.log("Preserving existing patient links and WhatsApp sent statuses from Supabase...");
   const preservedFollowups = new Map();
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/tracker_tasks?or=(whatsapp_sent_at.not.is.null,patient_id.not.is.null)&select=id,customer_phone,customer_name,consult_date,patient_id,whatsapp_sent_at`, {
-      headers: {
-        "apikey": SUPABASE_SERVICE_KEY,
-        "Authorization": "Bearer " + SUPABASE_SERVICE_KEY
-      }
-    });
-    if (res.ok) {
+    let from = 0;
+    while (true) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/tracker_tasks?or=(whatsapp_sent_at.not.is.null,patient_id.not.is.null)&select=id,customer_phone,customer_name,consult_date,patient_id,whatsapp_sent_at&limit=1000&offset=${from}`, {
+        headers: {
+          "apikey": SUPABASE_SERVICE_KEY,
+          "Authorization": "Bearer " + SUPABASE_SERVICE_KEY
+        }
+      });
+      if (!res.ok) break;
       const rows = await res.json();
+      if (!Array.isArray(rows) || rows.length === 0) break;
       for (const r of rows) {
         if (r.id) preservedFollowups.set(r.id, r);
-        const altKey = `${r.customer_phone || r.customer_name?.toLowerCase()}_${r.consult_date}`;
-        preservedFollowups.set(altKey, r);
+        const cleanP = String(r.customer_phone || '').replace(/\D/g, '').slice(-10);
+        if (cleanP && r.consult_date) {
+          preservedFollowups.set(`${cleanP}_${r.consult_date}`, r);
+        }
       }
-      console.log(`Preserved ${rows.length} existing tasks with active followups.`);
+      if (rows.length < 1000) break;
+      from += 1000;
     }
+    console.log(`Preserved ${preservedFollowups.size} existing follow-up mappings.`);
   } catch (err) {
     console.warn("Could not query existing follow-ups to preserve:", err.message);
   }
 
-  // 2. Delete corrupted records with consult_date = 'Physio' or invalid dates
-  console.log("Deleting corrupted records with consult_date='Physio'...");
-  await fetch(`${SUPABASE_URL}/rest/v1/tracker_tasks?consult_date=eq.Physio`, {
-    method: "DELETE",
-    headers: {
-      "apikey": SUPABASE_SERVICE_KEY,
-      "Authorization": "Bearer " + SUPABASE_SERVICE_KEY
-    }
-  });
-
   const taskMap = new Map();
+  const phoneDateCounts = new Map();
 
   for (const [tabName, config] of Object.entries(TAB_PHYSIO_MAPPING)) {
     console.log(`\nFetching ${tabName} for ${config.full_name}...`);
@@ -183,7 +262,6 @@ async function main() {
         transformHeader: (h) => h.trim()
       });
 
-      // Find column keys dynamically
       const firstRow = result.data[0] || {};
       const allKeys = Object.keys(firstRow);
       const dynamicDateKey = allKeys.find(k => /^dates?/i.test(k)) || 'Date';
@@ -192,26 +270,9 @@ async function main() {
       const dynamicDoneKey = allKeys.find(k => /session\s*done/i.test(k)) || 'Physio session Done';
       const dynamicWhatsappKey = allKeys.find(k => /whatsapp/i.test(k));
 
-      // If header itself has a date (e.g. "Date 25/1")
       let lastDate = "";
       const headerDateMatch = dynamicDateKey.match(/(\d+[\/\-]\d+)/);
-      if (headerDateMatch) {
-        lastDate = headerDateMatch[1];
-      }
-
-      // Pre-scan: if rows start without a date, find the first valid date in the sheet
-      if (!lastDate) {
-        for (const row of result.data) {
-          const val = row[dynamicDateKey] || row['Date'] || row['Dates'];
-          if (val) {
-            const clean = String(val).trim().replace(/\\/g, '/');
-            if (!IGNORED_NON_DATES.includes(clean.toLowerCase()) && /\d+[\/\-]\d+/.test(clean)) {
-              lastDate = clean;
-              break;
-            }
-          }
-        }
-      }
+      if (headerDateMatch) lastDate = headerDateMatch[1];
 
       let count = 0;
       for (let r = 0; r < result.data.length; r++) {
@@ -220,7 +281,6 @@ async function main() {
         if (rawDate) {
           const cleanDate = String(rawDate).trim().replace(/\\/g, '/');
           if (cleanDate && !IGNORED_NON_DATES.includes(cleanDate.toLowerCase())) {
-            // Check if it looks like a date
             if (/\d+[\/\-\.]\d+/.test(cleanDate) || !isNaN(new Date(cleanDate).getTime())) {
               lastDate = cleanDate;
             }
@@ -228,26 +288,29 @@ async function main() {
         }
 
         const custName = String(row[dynamicNameKey] || row['Customer Name'] || row['Name'] || '').trim();
-        const custPhone = String(row[dynamicPhoneKey] || row['Customer Number'] || row['Number'] || row['Phone'] || '').replace(/\D/g, '');
+        const rawPhone = String(row[dynamicPhoneKey] || row['Customer Number'] || row['Number'] || row['Phone'] || '').trim();
 
-        if (!custName && !custPhone) continue;
+        if (!custName && !rawPhone) continue;
 
         const sessionDone = String(row[dynamicDoneKey] || row['Physio session Done'] || row['Session Done'] || '').trim();
-        const parsed = parseStandardDate(lastDate, config.physio_name);
+        const parsed = parseStandardDate(lastDate, config.physio_name, config.date_format);
 
-        if (!parsed.isoDate) {
-          // Skip if date could not be parsed
-          continue;
-        }
+        if (!parsed.isoDate) continue;
 
-        // Deterministic composite ID
-        const cleanPhone = custPhone.length >= 7 ? custPhone.slice(-10) : '';
-        const identifier = cleanPhone || custName.toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const taskId = `${config.physio_name}_${identifier}_${parsed.isoDate}`;
+        const { primaryPhone } = cleanCustomerPhone(rawPhone);
+        const identifier = primaryPhone || custName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+
+        // Task 5 stable ID: <physio>_<last 10 digits of phone>_<isoDate>
+        // If same phone appears twice on same date, add counter (_2)
+        const phoneDateKey = `${config.physio_name}_${identifier}_${parsed.isoDate}`;
+        const prevCount = phoneDateCounts.get(phoneDateKey) || 0;
+        phoneDateCounts.set(phoneDateKey, prevCount + 1);
+
+        const taskId = prevCount === 0 ? phoneDateKey : `${phoneDateKey}_${prevCount + 1}`;
 
         // Check if there was preserved followup state
-        const altKey = `${custPhone || custName.toLowerCase()}_${parsed.isoDate}`;
-        const preserved = preservedFollowups.get(taskId) || preservedFollowups.get(altKey);
+        const altLookup = primaryPhone ? `${primaryPhone}_${parsed.isoDate}` : null;
+        const preserved = preservedFollowups.get(taskId) || (altLookup ? preservedFollowups.get(altLookup) : null);
 
         const rawWhatsapp = dynamicWhatsappKey ? String(row[dynamicWhatsappKey] || '').trim() : '';
         const isWhatsappSent = /yes/i.test(rawWhatsapp);
@@ -258,8 +321,8 @@ async function main() {
           physio_name: config.physio_name,
           physio_id: config.physio_id,
           customer_name: custName || 'Unknown',
-          customer_phone: custPhone,
-          consult_date: parsed.isoDate, // Standard YYYY-MM-DD
+          customer_phone: primaryPhone || rawPhone,
+          consult_date: parsed.isoDate,
           pain_point: String(row['Concern / Painpoint'] || row['Customer Concern/Painpoint'] || row['Concern'] || row['Painpoint'] || '').trim(),
           primary_category: String(row['Category'] || row['Primary Category'] || '').trim(),
           physio_pitched: String(row['Physio Pitched'] || '').trim(),
@@ -282,19 +345,19 @@ async function main() {
   }
 
   const allTasks = Array.from(taskMap.values());
-  console.log(`\nTotal unique tasks ready to upload: ${allTasks.length}`);
+  console.log(`\nTotal tasks ready to upsert into tracker_tasks: ${allTasks.length}`);
 
-  // Upload in chunks of 200
+  // Upsert in batches of 200
   const CHUNK_SIZE = 200;
   for (let i = 0; i < allTasks.length; i += CHUNK_SIZE) {
     const chunk = allTasks.slice(i, i + CHUNK_SIZE);
     await sendBatchToSupabase(chunk);
-    process.stdout.write(`Uploaded ${Math.min(i + CHUNK_SIZE, allTasks.length)} / ${allTasks.length}...\r`);
+    process.stdout.write(`Upserted ${Math.min(i + CHUNK_SIZE, allTasks.length)} / ${allTasks.length}...\r`);
   }
 
-  console.log("\nALL TASKS SYNCED SUCCESSFULLY TO SUPABASE WITH CLEAN DATES!");
+  console.log("\nSync complete!");
 }
 
 if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('scripts/sync-all-physios.mjs')) {
-  main().catch(console.error);
+  syncAllPhysios().catch(console.error);
 }

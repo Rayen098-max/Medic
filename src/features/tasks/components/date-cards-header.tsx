@@ -1,14 +1,15 @@
 import React from 'react'
-import { Calendar, Users, Send, ArrowLeft, ChevronRight } from 'lucide-react'
+import { Calendar, Users, Send, CheckCircle2, ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export interface DateSummary {
   dateKey: string;           // Normalized identifier, e.g. "2026-10-15"
   displayDate: string;       // Formatted human readable, e.g. "15 Oct"
   totalAttended: number;     // Customers where session_done === 'Yes'
-  sentCount: number;         // Customers where whatsapp has been sent or consult filled
-  pendingCount: number;      // Customers remaining to follow up
-  percentage: number;        // Completion percentage (0 - 100)
+  filledCount: number;       // Customers where consult form is filled (patient_id)
+  sentCount: number;         // Customers where whatsapp has been sent
+  pendingCount: number;      // Customers remaining to fill forms
+  percentage: number;        // Form completion percentage (0 - 100)
   timestamp: number;         // Date timestamp for sorting
 }
 
@@ -55,7 +56,7 @@ export function DateCardsHeader({
         </div>
 
         <span className="text-xs text-muted-foreground hidden sm:inline-block">
-          Select a date card to view and action pending follow-ups
+          Select a date card to view and action consultations
         </span>
       </div>
 
@@ -63,12 +64,9 @@ export function DateCardsHeader({
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3">
         {dateSummaries.map((summary) => {
           const isSelected = selectedDate === summary.dateKey;
-          const { totalAttended, sentCount, pendingCount, percentage } = summary;
+          const { totalAttended, filledCount, sentCount, pendingCount, percentage } = summary;
 
-          // Traffic light color code:
-          // Red: < 50%
-          // Amber: 50% - 99%
-          // Emerald: 100%
+          // Traffic light color code based on form completion:
           let statusBadgeClass = 'bg-red-500/10 text-red-500 border-red-500/20';
           let progressBgClass = 'bg-red-500';
           let statusText = 'Pending';
@@ -110,7 +108,7 @@ export function DateCardsHeader({
                 </span>
               </div>
 
-              {/* Middle row: Stats counters */}
+              {/* Middle row: Stats counters with Task 3 split */}
               <div className="my-2 space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground flex items-center gap-1 text-[11px]">
@@ -120,9 +118,17 @@ export function DateCardsHeader({
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground flex items-center gap-1 text-[11px]">
-                    <Send className="h-3 w-3" /> Sent:
+                    <CheckCircle2 className="h-3 w-3 text-emerald-500" /> Filled:
                   </span>
                   <span className="font-medium text-emerald-600 dark:text-emerald-400 text-xs">
+                    {filledCount} / {totalAttended}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground flex items-center gap-1 text-[11px]">
+                    <Send className="h-3 w-3 text-cyan-500" /> Sent:
+                  </span>
+                  <span className="font-medium text-cyan-600 dark:text-cyan-400 text-xs">
                     {sentCount} / {totalAttended}
                   </span>
                 </div>
@@ -137,7 +143,7 @@ export function DateCardsHeader({
                   />
                 </div>
                 <div className="flex justify-between items-center mt-1 text-[10px] text-muted-foreground">
-                  <span>{percentage}% done</span>
+                  <span>{percentage}% filled</span>
                   {pendingCount > 0 && (
                     <span className="text-amber-600 dark:text-amber-400 font-medium">
                       {pendingCount} left
