@@ -10,6 +10,7 @@ import AdminPanel from './components/AdminPanel';
 import AddDataPanel from './components/AddDataPanel';
 import CaptureForm from './components/CaptureForm';
 import CustomerPortal from './components/CustomerPortal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import EditBodyPanel from './components/EditBodyPanel';
 import Login from './components/Login';
 import SetupPassword from './components/SetupPassword';
@@ -137,12 +138,12 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/sign-in" element={<Navigate to="/login" replace />} />
           <Route path="/setup-password" element={<SetupPassword />} />
-          <Route path="/r/:id" element={<CustomerPortal />} />
-          <Route path="/r" element={<CustomerPortal />} />
-          <Route path="/preview/:id" element={<CustomerPortal />} />
-          <Route path="/preview" element={<CustomerPortal />} />
-          <Route path="/portal/:id" element={<CustomerPortal />} />
-          <Route path="/portal" element={<CustomerPortal />} />
+          <Route path="/r/:id" element={<ErrorBoundary><CustomerPortal /></ErrorBoundary>} />
+          <Route path="/r" element={<ErrorBoundary><CustomerPortal /></ErrorBoundary>} />
+          <Route path="/preview/:id" element={<ErrorBoundary><CustomerPortal /></ErrorBoundary>} />
+          <Route path="/preview" element={<ErrorBoundary><CustomerPortal /></ErrorBoundary>} />
+          <Route path="/portal/:id" element={<ErrorBoundary><CustomerPortal /></ErrorBoundary>} />
+          <Route path="/portal" element={<ErrorBoundary><CustomerPortal /></ErrorBoundary>} />
           {/* SmartGRID 3D Mattress & Posture Simulation Routes */}
           <Route path="/mattress/s/:token" element={<MattressExperience />} />
           <Route path="/m/:id" element={<MattressExperience />} />

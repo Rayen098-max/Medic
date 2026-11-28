@@ -1016,7 +1016,7 @@ export default function CustomerPortal() {
         {renderHotspotOverlay()}
 
         {/* Mobile / Desktop Drag to Rotate Body Gesture Guidance */}
-        {introStage === 'ready' && !activePointId && !showPhasesModal && !showExercisesModal && !showDisclaimerModal && !hasInteractedRotation && (
+        {introStage === 'ready' && !isAnyPopupOpen && !hasInteractedRotation && (
           <div 
             className="rotate-hint-pill"
             style={{ 
