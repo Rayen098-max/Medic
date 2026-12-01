@@ -464,7 +464,11 @@ export function TasksTable({ data }: TasksTableProps) {
                   const isExpanded = expandedRowIdx === id;
                   const isFilled = Boolean(patientId) || filledForms.has(id);
                   const patient = (patientId ? expandedPatientData[patientId] : null) || dbPatients.find(p => p.id === patientId);
-                  const isSent = Boolean(row.whatsapp_sent_at || row["Whatsapp followup done"]?.toLowerCase() === 'yes' || patient?.followup_sent_at);
+                  const sentTs = row.whatsapp_sent_at ? String(row.whatsapp_sent_at) : '';
+                  const isSheetTimestamp = sentTs.endsWith('T12:00:00+00:00') || sentTs.endsWith('T12:00:00.000Z');
+                  const isAppSent = Boolean((sentTs && !isSheetTimestamp) || patient?.followup_sent_at);
+                  const isSheetMarkedSent = !isAppSent && Boolean(sentTs || row["Whatsapp followup done"]?.toLowerCase() === 'yes');
+                  const isSent = isAppSent || isSheetMarkedSent;
                   const previewMessage = getPersonalizedMessage(row, id);
                   const customAdvice = getCustomerCustomMessage(patient, row);
 
@@ -475,9 +479,14 @@ export function TasksTable({ data }: TasksTableProps) {
                           <div className="flex flex-col gap-1">
                             <div className="flex items-center gap-2">
                               <span className="text-foreground font-semibold">{row["Customer Name"] || 'Unknown'}</span>
-                              {isSent && (
+                              {isAppSent && (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
                                   <Check className="w-3 h-3" /> Sent
+                                </span>
+                              )}
+                              {isSheetMarkedSent && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-400 bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 rounded-full">
+                                  <Check className="w-3 h-3" /> Sent (marked in sheet)
                                 </span>
                               )}
                             </div>
@@ -621,9 +630,13 @@ export function TasksTable({ data }: TasksTableProps) {
                                       <MessageCircle className="w-4 h-4 text-emerald-400" />
                                       <span className="font-semibold text-sm text-foreground">Previous Consultation Message & Notes</span>
                                     </div>
-                                    {isSent ? (
+                                    {isAppSent ? (
                                       <span className="text-xs text-emerald-400 font-medium flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
                                         <Check className="w-3.5 h-3.5" /> Follow-up Sent ({row.whatsapp_sent_at ? new Date(row.whatsapp_sent_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Verified'})
+                                      </span>
+                                    ) : isSheetMarkedSent ? (
+                                      <span className="text-xs text-sky-400 font-medium flex items-center gap-1 bg-sky-500/10 px-2.5 py-1 rounded-full border border-sky-500/20">
+                                        <Check className="w-3.5 h-3.5" /> Sent (marked in sheet)
                                       </span>
                                     ) : (
                                       <span className="text-xs text-amber-400 font-medium bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
@@ -635,7 +648,11 @@ export function TasksTable({ data }: TasksTableProps) {
                                   {/* Personalized Message Preview */}
                                   <div className="space-y-1">
                                     <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                                      WhatsApp Message Sent / Queued for Customer:
+                                      {isAppSent
+                                        ? 'WhatsApp Message Sent:'
+                                        : isSheetMarkedSent
+                                          ? 'WhatsApp Message (Marked Sent in Sheet):'
+                                          : 'WhatsApp Message Preview (Not Yet Sent):'}
                                     </div>
                                     <div className="p-3 rounded-lg bg-background/80 border border-border/60 text-xs font-mono leading-relaxed whitespace-pre-wrap text-foreground">
                                       {previewMessage}
