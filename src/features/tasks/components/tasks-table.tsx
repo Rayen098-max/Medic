@@ -48,6 +48,7 @@ interface TrackerRow {
 
 interface TasksTableProps {
   data: TrackerRow[]
+  selectedDate?: string
 }
 
 const getTaskId = (row: TrackerRow) => {
@@ -62,7 +63,7 @@ const getTaskId = (row: TrackerRow) => {
   return `${dateStr}-${row["Customer Name"] || ''}-${row["Customer Number"] || ''}`;
 };
 
-export function TasksTable({ data }: TasksTableProps) {
+export function TasksTable({ data, selectedDate }: TasksTableProps) {
   const { profile } = useAuth()
   const [expandedRowIdx, setExpandedRowIdx] = useState<string | null>(() => {
     try {
@@ -206,7 +207,7 @@ export function TasksTable({ data }: TasksTableProps) {
     const cleanName = String(row["Customer Name"] || "").trim().toLowerCase();
     const rowDate = normalizeDateToYMD(row.Date || "");
 
-    // 3. Match by 10-digit phone AND date
+    // 3. Match by 10-digit phone AND date (never match across different dates)
     if (cleanPhone && rowDate) {
       const foundByPhoneAndDate = dbPatients.find(p => {
         const pPhone = String(p.phone || "").replace(/\D/g, '').slice(-10);
@@ -214,24 +215,6 @@ export function TasksTable({ data }: TasksTableProps) {
         return pPhone === cleanPhone && pDate === rowDate;
       });
       if (foundByPhoneAndDate) return foundByPhoneAndDate.id;
-    }
-
-    // 4. Match by 10-digit phone
-    if (cleanPhone) {
-      const foundByPhone = dbPatients.find(p => {
-        const pPhone = String(p.phone || "").replace(/\D/g, '').slice(-10);
-        return pPhone === cleanPhone;
-      });
-      if (foundByPhone) return foundByPhone.id;
-    }
-
-    // 5. Match by exact Name
-    if (cleanName && cleanName !== 'unknown' && cleanName !== 'n/a') {
-      const foundByName = dbPatients.find(p => {
-        const pName = String(p.name || "").trim().toLowerCase();
-        return pName === cleanName;
-      });
-      if (foundByName) return foundByName.id;
     }
 
     return null;
@@ -382,11 +365,12 @@ export function TasksTable({ data }: TasksTableProps) {
     window.open(url, '_blank');
   }
 
-  // Partition into pending and completed
+  // Partition into pending and completed (strictly scoped to selectedDate, logged-in physio, and deduplicated by phone)
   const { pendingTasks, completedTasks } = useMemo(() => {
     const pending: Array<{ row: TrackerRow, id: string, patientId: string | null }> = []
     const completed: Array<{ row: TrackerRow, id: string, patientId: string | null }> = []
     const matchedPatientIds = new Set<string>()
+    const seenCompletedPhones = new Set<string>()
 
     data.forEach(row => {
       const id = getTaskId(row)
@@ -402,35 +386,50 @@ export function TasksTable({ data }: TasksTableProps) {
       }
 
       const isFilled = Boolean(patientId) || filledForms.has(id)
+      const cleanPhone = String(row["Customer Number"] || "").replace(/\D/g, '').slice(-10);
 
       if (isFilled) {
+        if (cleanPhone && seenCompletedPhones.has(cleanPhone)) {
+          return;
+        }
+        if (cleanPhone) seenCompletedPhones.add(cleanPhone);
         completed.push({ row, id, patientId })
       } else {
         pending.push({ row, id, patientId })
       }
     })
 
-    // Add manually created forms (patients in db not matched to any Google Sheet row)
+    // Add manually created forms for THIS selectedDate only (patients in db not matched to any sheet row)
     dbPatients.forEach(p => {
-      if (!matchedPatientIds.has(p.id)) {
-        const manualId = p.tracker_id || p.id;
-        
-        // Skip rendering if the user deleted this manual entry
-        if (deletedTasks.has(manualId)) {
-          return;
-        }
-
-        const fakeRow: TrackerRow = {
-          "Date": p.consultDate ? new Date(p.consultDate).toLocaleDateString() : new Date(p.created_at).toLocaleDateString(),
-          "Customer Name": p.name || 'Unknown',
-          "Customer Number": p.phone || 'N/A',
-        }
-        completed.push({ row: fakeRow, id: manualId, patientId: p.id })
+      if (matchedPatientIds.has(p.id)) return;
+      if (profile?.role === 'physio' && profile?.id && p.physio_id && p.physio_id !== profile.id) {
+        return;
       }
+      const pDate = normalizeDateToYMD(p.consultDate || p.created_at || '');
+      if (selectedDate && pDate !== selectedDate) {
+        return;
+      }
+      const cleanPPhone = String(p.phone || "").replace(/\D/g, '').slice(-10);
+      if (cleanPPhone && seenCompletedPhones.has(cleanPPhone)) {
+        return;
+      }
+
+      const manualId = p.tracker_id || p.id;
+      if (deletedTasks.has(manualId)) {
+        return;
+      }
+
+      if (cleanPPhone) seenCompletedPhones.add(cleanPPhone);
+      const fakeRow: TrackerRow = {
+        "Date": p.consultDate ? new Date(p.consultDate).toLocaleDateString() : new Date(p.created_at).toLocaleDateString(),
+        "Customer Name": p.name || 'Unknown',
+        "Customer Number": p.phone || 'N/A',
+      }
+      completed.push({ row: fakeRow, id: manualId, patientId: p.id })
     })
 
     return { pendingTasks: pending, completedTasks: completed }
-  }, [data, deletedTasks, filledForms, filledPatientIds, dbPatients])
+  }, [data, deletedTasks, filledForms, filledPatientIds, dbPatients, selectedDate, profile?.id, profile?.role])
 
 
   const renderTable = (

@@ -683,7 +683,7 @@ export function Tasks() {
                 </div>
 
                 {/* Immediately visible customer table without any scroll past cards */}
-                <TasksTable data={selectedDateTasks} />
+                <TasksTable data={selectedDateTasks} selectedDate={selectedDate} />
               </div>
             )}
           </>
