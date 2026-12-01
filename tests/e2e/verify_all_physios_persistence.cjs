@@ -65,13 +65,19 @@ async function mintSessionForEmail(email) {
 }
 
 async function findLatestSavedFormForPhysio(physioId) {
-  // Find a patient in the rolling 3-month window that is linked to an attended tracker_task
+  // Find a patient in the rolling 3-month window that is linked to an attended tracker_task with a valid ISO date
+  const d = new Date();
+  d.setMonth(d.getMonth() - 2);
+  const startDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/tracker_tasks?select=id,consult_date,customer_name,customer_phone,patient_id&physio_id=eq.${physioId}&session_done=eq.Yes&is_deleted=eq.false&patient_id=not.is.null&order=consult_date.desc&limit=5`,
+    `${SUPABASE_URL}/rest/v1/tracker_tasks?select=id,consult_date,customer_name,customer_phone,patient_id&physio_id=eq.${physioId}&session_done=eq.Yes&is_deleted=eq.false&patient_id=not.is.null&consult_date=gte.${startDate}&order=consult_date.desc&limit=20`,
     { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
   );
   const rows = await res.json();
-  if (Array.isArray(rows) && rows.length > 0) return rows[0];
+  if (Array.isArray(rows)) {
+    const valid = rows.find(r => /^\d{4}-\d{2}-\d{2}$/.test(String(r.consult_date || '')));
+    if (valid) return valid;
+  }
   return null;
 }
 
@@ -82,7 +88,7 @@ function formatDisplayDate(isoDate) {
   const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return {
     monthName: `${monthNames[dt.getMonth()]} ${y}`,
-    dateLabel: `${d} ${shortMonths[dt.getMonth()]}`
+    dateLabel: `${shortMonths[dt.getMonth()]} ${d}`
   };
 }
 
@@ -234,10 +240,17 @@ async function verifyPhysio(browser, physio) {
   });
 
   const results = [];
+  let failedCount = 0;
   try {
     for (const physio of targets) {
-      const res = await verifyPhysio(browser, physio);
-      results.push(res);
+      try {
+        const res = await verifyPhysio(browser, physio);
+        results.push(res);
+      } catch (err) {
+        failedCount++;
+        console.error(`  [FAIL] ${physio.name}: ${err.message}`);
+        results.push({ physio: physio.name, status: 'FAIL', error: err.message });
+      }
     }
   } finally {
     await browser.close();
@@ -245,4 +258,5 @@ async function verifyPhysio(browser, physio) {
 
   console.log('\n=== SUMMARY PER PHYSIO ===');
   console.table(results);
+  if (failedCount > 0) process.exit(1);
 })();
