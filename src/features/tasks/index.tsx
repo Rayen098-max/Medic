@@ -169,7 +169,7 @@ export function parseDateMetadata(raw: string, physioName?: string): DateMeta {
     const month = parseInt(isoMatch[2], 10);
     const day = parseInt(isoMatch[3], 10);
 
-    if (year > 2027 || year < 2024 || month < 1 || month > 12 || day < 1 || day > 31) {
+    if (year > new Date().getFullYear() + 1 || year < 2024 || month < 1 || month > 12 || day < 1 || day > 31) {
       return { isoDate: '', displayDate: '', monthKey: 'future', monthName: 'Future', timestamp: 0 };
     }
 
@@ -335,14 +335,14 @@ export function Tasks() {
     }
   }, [profile?.id, fetchTasks])
 
-  // Attach pre-calculated date metadata to each attended task, strictly filtered to last 3 months: Sep, Oct, Nov
+  // Attach pre-calculated date metadata to each attended task; months are built dynamically from data (no hard-coded month list)
   const enhancedTasks = useMemo(() => {
     return deduplicateTasks(data)
       .map(row => ({
         ...row,
         _meta: parseDateMetadata(row.Date, row['Physio Name'])
       }))
-      .filter(t => ALLOWED_MONTH_KEYS.includes(t._meta.monthKey));
+      .filter(t => /^\d{4}-\d{2}$/.test(t._meta.monthKey));
   }, [data]);
 
   // Level 1: Month Summaries (Sorted descending: October first, September second, etc.)
@@ -493,6 +493,50 @@ export function Tasks() {
   const activeDateMeta = useMemo(() => {
     return dateSummaries.find(d => d.dateKey === selectedDate);
   }, [dateSummaries, selectedDate]);
+
+  // Clear stale sessionStorage if a different physio logs in on the same browser
+  useEffect(() => {
+    if (!profile?.id) return;
+    try {
+      const ownerId = sessionStorage.getItem('medic_tasks_owner_id');
+      if (ownerId && ownerId !== profile.id) {
+        sessionStorage.removeItem('medic_tasks_view_mode');
+        sessionStorage.removeItem('medic_tasks_selected_month');
+        sessionStorage.removeItem('medic_tasks_selected_date');
+        sessionStorage.removeItem('medic_tasks_expanded_row');
+        setViewMode('months');
+        setSelectedMonth('');
+        setSelectedDate('');
+      }
+      sessionStorage.setItem('medic_tasks_owner_id', profile.id);
+    } catch {}
+  }, [profile?.id]);
+
+  // Guard against stale sessionStorage when a saved month or date no longer exists in loaded data
+  useEffect(() => {
+    if (loading) return;
+    if (viewMode !== 'months' && selectedMonth && !monthSummaries.some(m => m.monthKey === selectedMonth)) {
+      setViewMode('months');
+      setSelectedMonth('');
+      setSelectedDate('');
+      try {
+        sessionStorage.setItem('medic_tasks_view_mode', 'months');
+        sessionStorage.removeItem('medic_tasks_selected_month');
+        sessionStorage.removeItem('medic_tasks_selected_date');
+        sessionStorage.removeItem('medic_tasks_expanded_row');
+      } catch {}
+      return;
+    }
+    if (viewMode === 'list' && selectedDate && !dateSummaries.some(d => d.dateKey === selectedDate)) {
+      setViewMode('dates');
+      setSelectedDate('');
+      try {
+        sessionStorage.setItem('medic_tasks_view_mode', 'dates');
+        sessionStorage.removeItem('medic_tasks_selected_date');
+        sessionStorage.removeItem('medic_tasks_expanded_row');
+      } catch {}
+    }
+  }, [loading, viewMode, selectedMonth, selectedDate, monthSummaries, dateSummaries]);
 
   // Navigation Handlers (sync to sessionStorage so state is never lost on refresh/tab switch)
   const handleSelectMonth = (monthKey: string) => {

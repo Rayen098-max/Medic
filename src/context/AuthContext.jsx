@@ -72,7 +72,16 @@ export function AuthProvider({ children }) {
     user,
     profile,
     loading,
-    signOut: () => supabase.auth.signOut(),
+    signOut: () => {
+      try {
+        sessionStorage.removeItem('medic_tasks_owner_id');
+        sessionStorage.removeItem('medic_tasks_view_mode');
+        sessionStorage.removeItem('medic_tasks_selected_month');
+        sessionStorage.removeItem('medic_tasks_selected_date');
+        sessionStorage.removeItem('medic_tasks_expanded_row');
+      } catch {}
+      return supabase.auth.signOut();
+    },
   };
 
   return (
