@@ -365,8 +365,16 @@ export const getPatientById = async (id) => {
     .is('deleted_at', null)
     .single();
 
+  if (!error && data) return data;
+
+  // Fallback for unauthenticated customer portal (/r/:id) once anon SELECT on patients is restricted by RLS
+  const { data: rpcData, error: rpcError } = await supabase
+    .rpc('get_public_patient_by_id', { p_id: id })
+    .single();
+  if (!rpcError && rpcData) return rpcData;
+
   if (error) throw error;
-  return data;
+  return null;
 };
 
 export const updatePatientStatus = async (id, statusData) => {

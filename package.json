@@ -8,7 +8,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "sync:physio": "node scripts/syncPhysioData.js"
+    "sync:physio": "node scripts/syncPhysioData.js",
+    "test:smoke": "node tests/e2e/smoke_customer_portal.cjs"
   },
   "dependencies": {
     "@faker-js/faker": "^10.6.0",
