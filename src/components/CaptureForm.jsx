@@ -45,7 +45,7 @@ function compressImageFile(file, maxWidth = 800, quality = 0.7) {
 
 function formatConsultDateToISO(rawDate) {
   if (!rawDate) return new Date().toISOString();
-  
+
   if (rawDate === 'Few Days ago') {
     return new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
   }
@@ -86,9 +86,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
       const valid = parts.filter(id => painPointsData.some(p => p.id === id));
       if (valid.length > 0) return valid;
       const lower = raw.toLowerCase();
-      const matched = painPointsData.find(p => 
-        p.id.toLowerCase() === lower || 
-        p.name.toLowerCase().includes(lower) || 
+      const matched = painPointsData.find(p =>
+        p.id.toLowerCase() === lower ||
+        p.name.toLowerCase().includes(lower) ||
         lower.includes(p.name.toLowerCase())
       );
       if (matched) return [matched.id];
@@ -220,7 +220,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     const isNewPatientIdLoaded = !prevInitialDataIdRef.current && Boolean(initialData?.id);
     const hasIncomingSavedData = Boolean(
       initialData && (
-        initialData.id || 
+        initialData.id ||
         (Array.isArray(initialData.recommendedExercises) && initialData.recommendedExercises.length > 0) ||
         (initialData.conditionNotes && Object.keys(initialData.conditionNotes).length > 0)
       )
@@ -296,10 +296,10 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
       }
     }
   }, [
-    targetKey, 
-    draftStorageKey, 
-    initialData?.id, 
-    initialData?.recommendedExercises, 
+    targetKey,
+    draftStorageKey,
+    initialData?.id,
+    initialData?.recommendedExercises,
     initialData?.conditionNotes,
     initialData?.customConditions,
     initialData?.whatsappMessage
@@ -311,7 +311,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     if (!hasUserEditedRef.current && !isDraftActive) return;
 
     const timer = setTimeout(() => {
-      const hasContent = 
+      const hasContent =
         Boolean(formData.name || formData.phone || formData.painPointIds?.length > 0) ||
         exercises.length > 0 ||
         customConditions.length > 0 ||
@@ -368,7 +368,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
   React.useEffect(() => {
     const handleSyncSave = () => {
       if (!hasUserEditedRef.current && !isDraftActive) return;
-      const hasContent = 
+      const hasContent =
         Boolean(formData.name || formData.phone || formData.painPointIds?.length > 0) ||
         exercises.length > 0 ||
         customConditions.length > 0 ||
@@ -417,7 +417,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     return availableExercises.filter(ex => {
       const exZone = (ex.zone || ex.category || '').toLowerCase();
       const exName = (ex.name || '').toLowerCase();
-      return Array.from(selectedZones).some(z => 
+      return Array.from(selectedZones).some(z =>
         exZone.includes(z) || z.includes(exZone) || exName.includes(z)
       );
     }).slice(0, 8);
@@ -428,9 +428,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
       try {
         localStorage.removeItem(draftStorageKey);
         legacyStorageKeys.forEach(k => {
-          try { localStorage.removeItem(k); } catch (e) {}
+          try { localStorage.removeItem(k); } catch (e) { }
         });
-      } catch (e) {}
+      } catch (e) { }
       setIsDraftActive(false);
       setLastSavedTime(null);
       hasUserEditedRef.current = false;
@@ -491,7 +491,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
+
     try {
       formSchema.parse({
         name: formData.name,
@@ -521,17 +521,17 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     const primaryPoint = painPointsData.find(p => p.id === matchedPointIds[0]) || (customConditions.length > 0 ? customConditions[0] : null);
 
     const customConditionsPayload = customConditions.map((c, i) => ({
-        id: `CUSTOM_${Date.now()}_${i}`,
-        name: c.name,
-        zone: c.zone,
-        description: c.message,
-        dos: [],
-        donts: []
+      id: `CUSTOM_${Date.now()}_${i}`,
+      name: c.name,
+      zone: c.zone,
+      description: c.message,
+      dos: [],
+      donts: []
     }));
 
     const combinedNotes = { ...conditionNotes };
     customConditionsPayload.forEach((c, i) => {
-        combinedNotes[c.id] = customConditions[i].notes;
+      combinedNotes[c.id] = customConditions[i].notes;
     });
 
     const newPatient = {
@@ -552,7 +552,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
     try {
       const patientIdToUpdate = initialData?.id || null;
       const id = await upsertPatient(newPatient, patientIdToUpdate);
-      
+
       // If linked to a task in tracker_tasks, update the task in Supabase
       if (initialData?.tracker_id || formData.phone) {
         await linkTaskToPatient(initialData?.tracker_id, id, {
@@ -566,15 +566,15 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
       try {
         localStorage.removeItem(draftStorageKey);
         legacyStorageKeys.forEach(k => {
-          try { localStorage.removeItem(k); } catch (e) {}
+          try { localStorage.removeItem(k); } catch (e) { }
         });
-      } catch (e) {}
+      } catch (e) { }
       setIsDraftActive(false);
       hasUserEditedRef.current = false;
 
       setIsSubmitting(false);
       alert(`Card processed successfully! Portal generated at /r/${id}`);
-      
+
       if (onSuccess) {
         onSuccess(id);
       } else {
@@ -597,9 +597,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
             </span>
             <span>Draft auto-saved {lastSavedTime ? `at ${lastSavedTime}` : ''} (saved in your browser)</span>
           </div>
-          <button 
-            type="button" 
-            onClick={handleDiscardDraft} 
+          <button
+            type="button"
+            onClick={handleDiscardDraft}
             className="text-xs text-muted-foreground hover:text-destructive underline cursor-pointer ml-3 font-sans"
             title="Discard draft and reset"
           >
@@ -607,28 +607,28 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
           </button>
         </div>
       )}
-      
+
       <div>
         <label className="block text-sm font-medium text-muted-foreground mb-2">Customer Name</label>
-        <input 
+        <input
           required
-          type="text" 
+          type="text"
           value={formData.name}
-          onChange={e => setFormData({...formData, name: e.target.value})}
+          onChange={e => setFormData({ ...formData, name: e.target.value })}
           placeholder="e.g. John Doe"
-          className="w-full px-3.5 py-2.5 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder:text-muted-foreground" 
+          className="w-full px-3.5 py-2.5 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder:text-muted-foreground"
         />
       </div>
 
       <div>
         <label className="block text-sm font-medium text-muted-foreground mb-2">Phone Number (WhatsApp)</label>
-        <input 
+        <input
           required
-          type="tel" 
+          type="tel"
           value={formData.phone}
-          onChange={e => setFormData({...formData, phone: e.target.value})}
+          onChange={e => setFormData({ ...formData, phone: e.target.value })}
           placeholder="e.g. 9876543210"
-          className="w-full px-3.5 py-2.5 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder:text-muted-foreground" 
+          className="w-full px-3.5 py-2.5 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder:text-muted-foreground"
         />
       </div>
 
@@ -637,7 +637,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
         <select
           required
           value={formData.consultDate}
-          onChange={e => setFormData({...formData, consultDate: e.target.value})}
+          onChange={e => setFormData({ ...formData, consultDate: e.target.value })}
           className="w-full px-3.5 py-2.5 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all cursor-pointer"
         >
           {formData.consultDate && !['Few Days ago', 'a week ago'].includes(formData.consultDate) && (
@@ -651,9 +651,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
       <div>
         <div className="flex justify-between items-center mb-3">
           <label className="block text-sm font-semibold text-foreground">Manual Condition Selection (Select up to 5)</label>
-          <button 
-            type="button" 
-            onClick={() => setCustomConditions([...customConditions, { zone: '', name: '', message: '', notes: '' }])} 
+          <button
+            type="button"
+            onClick={() => setCustomConditions([...customConditions, { zone: '', name: '', message: '', notes: '' }])}
             className="clinical-btn text-xs py-1.5 px-3"
           >
             + Add Custom Condition
@@ -664,18 +664,18 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
           <div className="space-y-3 mb-4">
             {customConditions.map((cond, i) => (
               <div key={i} className="p-4 rounded-xl bg-card/60 dark:bg-card/40 border border-border/80 shadow-xs relative">
-                <button 
-                  type="button" 
-                  onClick={() => setCustomConditions(customConditions.filter((_, idx) => idx !== i))} 
+                <button
+                  type="button"
+                  onClick={() => setCustomConditions(customConditions.filter((_, idx) => idx !== i))}
                   className="absolute top-3 right-3 text-destructive hover:text-destructive/80 transition-colors p-1"
                   title="Remove condition"
                 >
                   <X size={16} />
                 </button>
-                
+
                 <div className="mb-3">
                   <label className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Body Part (For glowing effect)</label>
-                  <select 
+                  <select
                     value={cond.zone || ''}
                     onChange={(e) => {
                       const newConds = [...customConditions];
@@ -686,7 +686,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                     className="w-full px-3 py-2 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none cursor-pointer"
                   >
                     <option value="" style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}>Select body part...</option>
-                    {Object.keys(painPointsData.reduce((acc, point) => { if(point.zone) acc[point.zone] = true; return acc; }, {})).map(z => (
+                    {Object.keys(painPointsData.reduce((acc, point) => { if (point.zone) acc[point.zone] = true; return acc; }, {})).map(z => (
                       <option key={z} value={z} style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}>{z}</option>
                     ))}
                   </select>
@@ -694,7 +694,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
                 <div className="mb-3">
                   <label className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Condition Name</label>
-                  <input 
+                  <input
                     type="text"
                     value={cond.name || ''}
                     onChange={(e) => {
@@ -710,8 +710,8 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
                 <div className="mb-3">
                   <span className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Personalized Message (Required)</span>
-                  <textarea 
-                    value={cond.notes || ''} 
+                  <textarea
+                    value={cond.notes || ''}
                     onChange={(e) => {
                       const newConds = [...customConditions];
                       newConds[i].notes = e.target.value;
@@ -723,11 +723,11 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                     className="w-full px-3 py-2 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none resize-y placeholder:text-muted-foreground"
                   />
                 </div>
-                
+
                 <div>
                   <span className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Condition Info (Optional)</span>
-                  <textarea 
-                    value={cond.message || ''} 
+                  <textarea
+                    value={cond.message || ''}
                     onChange={(e) => {
                       const newConds = [...customConditions];
                       newConds[i].message = e.target.value;
@@ -806,8 +806,8 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                   <div className="p-3 pt-1 border-t border-border/40 space-y-1.5 bg-background/30">
                     {filteredPoints.map(p => (
                       <label key={p.id} className="flex items-center gap-3 cursor-pointer text-sm text-foreground hover:text-primary transition-colors py-1">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           checked={formData.painPointIds.includes(p.id)}
                           onChange={(e) => {
                             if (e.target.checked) {
@@ -816,9 +816,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                               if (existingInZone) {
                                 newIds = newIds.filter(id => id !== existingInZone);
                               }
-                              setFormData({...formData, painPointIds: [...newIds, p.id]});
+                              setFormData({ ...formData, painPointIds: [...newIds, p.id] });
                             } else {
-                              setFormData({...formData, painPointIds: formData.painPointIds.filter(id => id !== p.id)});
+                              setFormData({ ...formData, painPointIds: formData.painPointIds.filter(id => id !== p.id) });
                             }
                           }}
                           className="size-4 rounded border-input text-primary accent-primary cursor-pointer"
@@ -843,18 +843,18 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
             return (
               <div key={id} className="p-4 rounded-xl bg-card/60 dark:bg-card/40 border border-border/80 shadow-xs space-y-3">
                 <label className="block text-xs font-bold text-primary uppercase tracking-wider">Notes for: {point.name}</label>
-                
+
                 <div>
                   <span className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Paragraph 1: Personalized Message & Greetings (Editable)</span>
-                  <textarea 
-                    value={conditionNotes[id] || ''} 
-                    onChange={(e) => setConditionNotes({...conditionNotes, [id]: e.target.value})}
+                  <textarea
+                    value={conditionNotes[id] || ''}
+                    onChange={(e) => setConditionNotes({ ...conditionNotes, [id]: e.target.value })}
                     rows={3}
                     placeholder="e.g., Hi John, it was great seeing you today! Let's get that back pain sorted."
                     className="w-full px-3 py-2 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none resize-y placeholder:text-muted-foreground"
                   />
                 </div>
-                
+
                 <div>
                   <span className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Paragraph 2: Predefined Condition Info (Auto-appended)</span>
                   <div className="w-full p-3 rounded-lg bg-muted/40 border border-dashed border-border text-muted-foreground text-xs italic leading-relaxed">
@@ -869,7 +869,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
       <div>
         <label className="block text-sm font-semibold text-foreground mb-3">Recommended Exercises (Optional)</label>
-        
+
         {/* Suggested Exercises based on Condition Zone (Task 10 Requirement) */}
         {suggestedExercises.length > 0 && (
           <div className="mb-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
@@ -898,11 +898,10 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                         }]);
                       }
                     }}
-                    className={`text-xs px-2.5 py-1 rounded-full border transition-all flex items-center gap-1 cursor-pointer ${
-                      isAlreadyAdded 
-                        ? 'bg-muted/40 text-muted-foreground border-border/50 cursor-default opacity-60' 
-                        : 'bg-card text-foreground border-primary/30 hover:border-primary hover:bg-primary/10'
-                    }`}
+                    className={`text-xs px-2.5 py-1 rounded-full border transition-all flex items-center gap-1 cursor-pointer ${isAlreadyAdded
+                      ? 'bg-muted/40 text-muted-foreground border-border/50 cursor-default opacity-60'
+                      : 'bg-card text-foreground border-primary/30 hover:border-primary hover:bg-primary/10'
+                      }`}
                   >
                     {isAlreadyAdded ? <Check size={11} className="text-emerald-500" /> : <Plus size={11} className="text-primary" />}
                     <span>{s.name}</span>
@@ -915,18 +914,18 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
         {exercises.map((ex, i) => (
           <div key={i} className="p-4 rounded-xl bg-card/60 dark:bg-card/40 border border-border/80 shadow-xs mb-3 relative space-y-3">
-            <button 
-              type="button" 
-              onClick={() => removeExercise(i)} 
+            <button
+              type="button"
+              onClick={() => removeExercise(i)}
               className="absolute top-3 right-3 text-destructive hover:text-destructive/80 transition-colors p-1"
               title="Remove exercise"
             >
               <X size={16} />
             </button>
-            
+
             <div>
               <label className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Exercise Name</label>
-              <input 
+              <input
                 type="text"
                 value={ex.name || ''}
                 onChange={(e) => {
@@ -941,19 +940,19 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
             <div>
               <label className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Exercise Image</label>
-              <input 
-                type="file" 
-                accept="image/*" 
-                onChange={(e) => handleImageUpload(i, e)} 
-                className="text-foreground text-sm w-full file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer" 
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleImageUpload(i, e)}
+                className="text-foreground text-sm w-full file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
               />
               {ex.image && <img src={ex.image} alt="Preview" className="mt-2 w-24 h-24 object-cover rounded-lg border border-border" />}
             </div>
-            
+
             <div>
               <label className="block text-xs font-semibold text-muted-foreground mb-1 uppercase tracking-wider">Instructions</label>
-              <textarea 
-                value={ex.instructions} 
+              <textarea
+                value={ex.instructions}
                 onChange={(e) => {
                   const newEx = [...exercises];
                   newEx[i].instructions = e.target.value;
@@ -970,7 +969,7 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
               <div className="flex gap-3 flex-wrap mb-3">
                 <div className="flex-1 min-w-[100px]">
                   <label className="block text-xs font-medium text-muted-foreground mb-1">Duration (min)</label>
-                  <select 
+                  <select
                     value={ex.duration || ''}
                     onChange={(e) => {
                       const newEx = [...exercises];
@@ -980,14 +979,14 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                     className="w-full px-3 py-2 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none cursor-pointer"
                   >
                     <option value="" style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}>Select</option>
-                    {Array.from({length: 60}, (_, idx) => idx + 1).map(num => (
+                    {Array.from({ length: 60 }, (_, idx) => idx + 1).map(num => (
                       <option key={num} value={num} style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}>{num} min</option>
                     ))}
                   </select>
                 </div>
                 <div className="flex-1 min-w-[100px]">
                   <label className="block text-xs font-medium text-muted-foreground mb-1">Sets</label>
-                  <select 
+                  <select
                     value={ex.sets || ''}
                     onChange={(e) => {
                       const newEx = [...exercises];
@@ -997,14 +996,14 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
                     className="w-full px-3 py-2 rounded-lg border border-input bg-card text-foreground text-sm shadow-xs focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none cursor-pointer"
                   >
                     <option value="" style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}>Select</option>
-                    {Array.from({length: 60}, (_, idx) => idx + 1).map(num => (
+                    {Array.from({ length: 60 }, (_, idx) => idx + 1).map(num => (
                       <option key={num} value={num} style={{ backgroundColor: '#1e293b', color: '#f8fafc' }}>{num}</option>
                     ))}
                   </select>
                 </div>
                 <div className="flex-1 min-w-[120px]">
                   <label className="block text-xs font-medium text-muted-foreground mb-1">Week</label>
-                  <select 
+                  <select
                     value={ex.week || '1'}
                     onChange={(e) => {
                       const newEx = [...exercises];
@@ -1022,8 +1021,8 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">Custom Plan (Optional)</label>
-                <textarea 
-                  value={ex.customPlan || ''} 
+                <textarea
+                  value={ex.customPlan || ''}
                   onChange={(e) => {
                     const newEx = [...exercises];
                     newEx[i].customPlan = e.target.value;
@@ -1044,9 +1043,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
               if (!e.target.value) return;
               const selectedEx = availableExercises.find(a => a.id === e.target.value);
               if (selectedEx) {
-                setExercises([...exercises, { 
-                  name: selectedEx.name, 
-                  image: selectedEx.image_url || '', 
+                setExercises([...exercises, {
+                  name: selectedEx.name,
+                  image: selectedEx.image_url || '',
                   instructions: selectedEx.instructions || '',
                   duration: '',
                   sets: '',
@@ -1064,9 +1063,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
             ))}
           </select>
           <span className="text-xs font-semibold text-muted-foreground px-1">OR</span>
-          <button 
-            type="button" 
-            onClick={addExercise} 
+          <button
+            type="button"
+            onClick={addExercise}
             className="clinical-btn text-xs py-2 px-3 whitespace-nowrap"
           >
             + Add Custom Exercise
@@ -1076,8 +1075,8 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
 
       <div>
         <label className="block text-sm font-medium text-muted-foreground mb-2">Personalized WhatsApp Message</label>
-        <textarea 
-          value={whatsappMessage} 
+        <textarea
+          value={whatsappMessage}
           onChange={(e) => setWhatsappMessage(e.target.value)}
           rows={4}
           placeholder="e.g., Hi John, it was great seeing you today! Hope your body is treating you better. Let me know if you have any questions."
@@ -1086,11 +1085,11 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
       </div>
 
       <div className="flex items-center gap-3 p-4 rounded-xl bg-primary/10 border border-primary/20">
-        <input 
-          type="checkbox" 
-          id="consent" 
+        <input
+          type="checkbox"
+          id="consent"
           checked={formData.consent}
-          onChange={e => setFormData({...formData, consent: e.target.checked})}
+          onChange={e => setFormData({ ...formData, consent: e.target.checked })}
           className="size-5 rounded border-input text-primary accent-primary cursor-pointer"
         />
         <label htmlFor="consent" className="text-sm font-medium text-foreground cursor-pointer select-none">
@@ -1098,8 +1097,8 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
         </label>
       </div>
 
-      <button 
-        type="submit" 
+      <button
+        type="submit"
         disabled={!formData.consent || isSubmitting}
         className="w-full mt-4 py-3.5 px-4 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold text-base shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >

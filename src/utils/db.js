@@ -132,6 +132,11 @@ export const getTrackerTasks = async (physioProfile) => {
   return allRows;
 };
 
+const escapeIlikePattern = (val) => {
+  if (!val) return '';
+  return String(val).replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+};
+
 export const normalizeDateToYMD = (dateVal) => {
   if (!dateVal) return '';
   const str = String(dateVal).trim();
@@ -175,12 +180,12 @@ export const linkTaskToPatient = async (taskId, patientId, metadata = {}) => {
       }
     }
 
-    // 1b. Case-insensitive taskId match if exact match missed
+    // 1b. Case-insensitive taskId match if exact match missed (escaping _ and % wildcards)
     if (!updated && taskId) {
       const { data, error } = await supabase
         .from('tracker_tasks')
         .update({ patient_id: patientId, updated_at: now })
-        .ilike('id', taskId)
+        .ilike('id', escapeIlikePattern(taskId))
         .select('id');
       if (!error && Array.isArray(data) && data.length > 0) {
         updated = true;
@@ -284,12 +289,12 @@ export const markTaskWhatsAppSent = async (taskId, metadata = {}) => {
       }
     }
 
-    // 1b. Case-insensitive taskId match if exact match missed
+    // 1b. Case-insensitive taskId match if exact match missed (escaping _ and % wildcards)
     if (!updated && taskId) {
       const { data, error } = await supabase
         .from('tracker_tasks')
         .update({ whatsapp_sent_at: now, updated_at: now })
-        .ilike('id', taskId)
+        .ilike('id', escapeIlikePattern(taskId))
         .select('id');
       if (!error && Array.isArray(data) && data.length > 0) {
         updated = true;
