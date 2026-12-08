@@ -2,7 +2,7 @@ const puppeteer = require('puppeteer-core');
 const assert = require('assert');
 
 const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const BASE_URL = 'http://localhost:4173';
+const BASE_URL = 'https://medic-tau.vercel.app';
 
 (async () => {
   console.log("=== Testing Dr. Hritika Fix: Tab Switch, Save & Refresh Verification ===");

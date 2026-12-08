@@ -31,3 +31,8 @@ api/_shell.mjs
 scratch/
 .agents/teamwork/
 *.mp4
+
+# Local-only patient data dumps and generated screenshots
+scripts/backups/
+shots/
+tests/e2e/screenshots/
