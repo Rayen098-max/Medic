@@ -5,7 +5,6 @@ import { Main } from '@/components/layout/main';
 import { ProfileDropdown } from '@/components/profile-dropdown';
 import { Search } from '@/components/search';
 import { ThemeSwitch } from '@/components/theme-switch';
-import Papa from 'papaparse';
 import {
   PHYSIO_REPORT_CONFIGS,
   type PhysioReportProfile,
@@ -16,7 +15,7 @@ import {
   generatePhysioDailyReport,
   type AggregationResult
 } from '@/utils/dailyReportAggregator';
-import { SHEET_ID } from '@/utils/sheetLeaderboard';
+import { supabase } from '@/utils/db';
 import { toast } from 'sonner';
 import { Copy, Check, Calendar, RefreshCw } from 'lucide-react';
 
@@ -83,23 +82,39 @@ export function DailyReport() {
     setErrorMessage(null);
 
     try {
-      const csvUrl = physio.gid
-        ? `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${physio.gid}&_cb=${Date.now()}`
-        : `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(physio.sheet)}&_cb=${Date.now()}`;
-      const res = await fetch(csvUrl, { cache: 'no-store' });
-      if (!res.ok) {
-        throw new Error(`Failed to fetch sheet data for ${physio.display}`);
+      if (!supabase) {
+        throw new Error('Database is not configured.');
+      }
+      // Source is the Supabase tracker_tasks table (fed by the Clinical Advisor Log sheet sync).
+      // Rows are shaped like the old sheet rows so the counting logic stays unchanged.
+      const { data, error } = await supabase
+        .from('tracker_tasks')
+        .select('consult_date, customer_name, pain_point, primary_category, physio_pitched, session_done, reason_not_done')
+        .ilike('physio_name', `%${physio.key}%`)
+        .eq('consult_date', dateISO)
+        .limit(5000);
+      if (error) {
+        throw new Error(`Failed to load data for ${physio.display}`);
       }
 
-      const csvText = await res.text();
-      const parsed = Papa.parse(csvText, { header: false, skipEmptyLines: false });
-      const rawRows = parsed.data as any[][];
+      const rawRows: any[][] = [
+        ['Date', 'Customer Name', 'Concern', 'Category', 'Physio Pitched', 'Physio Session Done', 'Reason'],
+        ...(data || []).map((r: any) => [
+          r.consult_date,
+          r.customer_name,
+          r.pain_point,
+          r.primary_category,
+          r.physio_pitched,
+          r.session_done,
+          r.reason_not_done
+        ])
+      ];
 
       const result = generatePhysioDailyReport(physio, dateISO, rawRows, true);
       setReportResult(result);
     } catch (err: any) {
       console.error('Error generating daily report:', err);
-      setErrorMessage(err?.message || 'Failed to read spreadsheet data.');
+      setErrorMessage(err?.message || 'Failed to load report data.');
       toast.error('Could not load report for selected date.');
     } finally {
       setLoading(false);
@@ -277,4 +292,5 @@ export function DailyReport() {
 }
 
 export default DailyReport;
+
 

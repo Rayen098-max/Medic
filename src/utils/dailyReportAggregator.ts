@@ -257,19 +257,15 @@ export function filterRowsForDay(
   targetDay: DateParts
 ): { rows: ParsedClientRecord[]; mode: 'exact' | 'swapped' | 'none' } {
   const exact: ParsedClientRecord[] = [];
-  const swapped: ParsedClientRecord[] = [];
 
   for (let i = 0; i < records.length; i++) {
     const rd = records[i].date;
     if (sameDay(rd, targetDay)) {
       exact.push(records[i]);
-    } else if (sameDay(swapDay(rd), targetDay)) {
-      swapped.push(records[i]);
     }
   }
 
   if (exact.length > 0) return { rows: exact, mode: 'exact' };
-  if (swapped.length > 0) return { rows: swapped, mode: 'swapped' };
   return { rows: [], mode: 'none' };
 }
 
@@ -373,4 +369,5 @@ export function generatePhysioDailyReport(
     warnings
   };
 }
+
 
