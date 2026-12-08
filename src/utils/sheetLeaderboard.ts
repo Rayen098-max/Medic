@@ -1,5 +1,4 @@
 import { supabase } from './db'
-import Papa from 'papaparse'
 
 export const SHEET_ID = '1tKa5y8t7PxuqBTMJSwJRDLI9SJX5X00aeSZ8fcQwmsU'
 
@@ -55,88 +54,6 @@ export interface SheetLeaderboardResult {
   overallRate: number
 }
 
-function parseSheetDateKey(dStr: string, isMDY = false): string | null {
-  if (!dStr) return null
-  const cleaned = dStr.trim()
-  const parts = cleaned.split(/[/\\]/)
-  if (parts.length >= 2) {
-    const val1 = parseInt(parts[0], 10)
-    const val2 = parseInt(parts[1], 10)
-    const val3 = parts.length >= 3 ? parseInt(parts[2], 10) : 2026
-    const year = val3 < 100 ? 2000 + val3 : val3
-
-    let day = isMDY ? val2 : val1
-    let month = isMDY ? val1 : val2
-    if (!isMDY) {
-      if (val1 > 12) {
-        day = val1
-        month = val2
-      } else if (val2 > 12) {
-        day = val2
-        month = val1
-      }
-    }
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${year}-${pad(month)}-${pad(day)}`
-  }
-  return null
-}
-
-async function fetchGoogleSheetFallback(dateKey: string) {
-  const tasks: any[] = []
-  const promises = PHYSIO_CONFIGS.map(async (physio) => {
-    try {
-      const url = physio.gid
-        ? `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${physio.gid}&_cb=${Date.now()}`
-        : `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(physio.tab)}&_cb=${Date.now()}`
-      const res = await fetch(url, { cache: 'no-store' })
-      if (!res.ok) return
-
-      const csvText = await res.text()
-      const parsed = Papa.parse<any>(csvText, {
-        header: true,
-        skipEmptyLines: true,
-        transformHeader: (h) => h.trim(),
-      })
-
-      let lastDate = ''
-      for (const row of parsed.data) {
-        const rawDate = (row.Date || row.Dates || '').trim()
-        if (rawDate && !['Start', 'Mid', 'End', 'cc', 'no cc', '..'].includes(rawDate)) {
-          lastDate = rawDate
-        }
-
-        const name = (row['Customer Name'] || row['Name'] || '').trim()
-        const phone = (row['Customer Number'] || row['Phone'] || '').trim()
-        if (!name && !phone) continue
-
-        const isMDY = physio.key === 'kritika' || physio.name.toLowerCase().includes('kritika')
-        const rowDateKey = parseSheetDateKey(lastDate, isMDY)
-        if (rowDateKey === dateKey) {
-          const sessionDone = (row['Physio session Done'] || row['Session Done'] || 'Yes').trim()
-          tasks.push({
-            id: `sheet_${physio.key}_${phone || name}`,
-            physio_name: physio.name,
-            customer_name: name,
-            customer_phone: phone,
-            consult_date: dateKey,
-            session_done: sessionDone,
-            pain_point: row['Concern / Painpoint'] || row['Concern'] || row['Painpoint'] || '',
-            product_suggested: row['Product Suggested'] || '',
-            patient_id: null,
-            whatsapp_sent_at: null,
-          })
-        }
-      }
-    } catch (err) {
-      console.warn(`Error fetching fallback sheet for ${physio.name}:`, err)
-    }
-  })
-
-  await Promise.allSettled(promises)
-  return tasks
-}
-
 export async function fetchSheetLeaderboard(targetDateStr?: string): Promise<SheetLeaderboardResult> {
   let targetDate: Date
   if (targetDateStr) {
@@ -182,15 +99,6 @@ export async function fetchSheetLeaderboard(targetDateStr?: string): Promise<She
       }
     } catch (err) {
       console.warn('Supabase query error in leaderboard:', err)
-    }
-  }
-
-  // Fallback to Google Sheets if tracker_tasks had no rows for this date (e.g. unauthenticated or RLS)
-  if (rawTasks.length === 0) {
-    try {
-      rawTasks = await fetchGoogleSheetFallback(dateKey)
-    } catch (err) {
-      console.warn('Fallback sheet fetch failed:', err)
     }
   }
 
@@ -429,3 +337,4 @@ export async function fetchSheetLeaderboard(targetDateStr?: string): Promise<She
     overallRate,
   }
 }
+
