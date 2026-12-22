@@ -19,6 +19,10 @@ export const PHYSIO_CONFIGS: PhysioTabConfig[] = [
   { name: 'Dr. Pooja Seema', key: 'pooja', tab: 'Daily Tracker - Pooja', gid: '785897241', role: 'Physiotherapist' },
   { name: 'Dr. Gursheen Kaur', key: 'gursheen', tab: 'Daily Tracker - Gursheen', gid: '1015773157', role: 'Physiotherapist' },
   { name: 'Dr. Gaurav', key: 'gaurav', tab: 'Daily Tracker - Gaurav', role: 'Physiotherapist' },
+  { name: 'Dr. Sneha Sharma', key: 'sneha', tab: 'Sneha', gid: '2079054877', role: 'Physiotherapist' },
+  { name: 'Dr. Komal Kumari', key: 'komal', tab: 'Komal', gid: '1549395906', role: 'Physiotherapist' },
+  { name: 'Dr. Saanvi Saini', key: 'saanvi', tab: 'Saanvi', gid: '365444088', role: 'Physiotherapist' },
+  { name: 'Dr. Shubhanka Dutta', key: 'shubhanka', tab: 'Shubhanka', gid: '2001139303', role: 'Physiotherapist' },
 ]
 
 export interface PhysioConsultationItem {

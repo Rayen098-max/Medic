@@ -36,16 +36,21 @@ export interface TrackerRow {
   "Primary Category"?: string;
 }
 
-const KNOWN_PHYSIOS = ['Aishwarya', 'Gursheen', 'Dipti', 'Rutuja', 'Pooja', 'Hritika', 'Kritika', 'Gaurav'];
+const KNOWN_PHYSIOS = ['Aishwarya', 'Gursheen', 'Dipti', 'Rutuja', 'Pooja', 'Hritika', 'Kritika', 'Gaurav', 'Sneha', 'Komal', 'Saanvi', 'Shubhanka'];
 
 const PHYSIO_GID_MAP: Record<string, string> = {
-  aishwarya: '592000750',
-  gursheen: '1015773157',
-  dipti: '1694551009',
-  rutuja: '139271502',
-  pooja: '785897241',
-  kritika: '1945751605',
-  hritika: '1486502114',
+  aishwarya: '1990744835',
+  gursheen: '619072851',
+  dipti: '1172417453',
+  deepti: '1172417453',
+  rutuja: '190929216',
+  pooja: '1316491541',
+  kritika: '1855165590',
+  hritika: '1012271925',
+  saanvi: '365444088',
+  shubhanka: '2001139303',
+  komal: '1549395906',
+  sneha: '2079054877',
 };
 
 // Dynamically compute the rolling 3-month window from current date (e.g. ['2026-11', '2026-10', '2026-09'])

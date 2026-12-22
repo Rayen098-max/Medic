@@ -105,6 +105,42 @@ export const PHYSIO_REPORT_CONFIGS: PhysioReportProfile[] = [
     aliases: ['gaurav', 'dr gaurav', 'dr. gaurav'],
     style: 'standard', 
     dateStyle: 'long'  
+  },
+  { 
+    key: 'sneha',
+    display: 'Dr. Sneha Sharma',
+    sheet: 'Sneha',
+    gid: '2079054877',
+    aliases: ['sneha', 'dr sneha', 'dr. sneha', 'sneha sharma', 'dr. sneha sharma'],
+    style: 'standard',
+    dateStyle: 'long'
+  },
+  { 
+    key: 'komal',
+    display: 'Dr. Komal Kumari',
+    sheet: 'Komal',
+    gid: '1549395906',
+    aliases: ['komal', 'dr komal', 'dr. komal', 'komal kumari', 'dr. komal kumari'],
+    style: 'standard',
+    dateStyle: 'long'
+  },
+  { 
+    key: 'saanvi',
+    display: 'Dr. Saanvi Saini',
+    sheet: 'Saanvi',
+    gid: '365444088',
+    aliases: ['saanvi', 'dr saanvi', 'dr. saanvi', 'saanvi saini', 'dr. saanvi saini'],
+    style: 'standard',
+    dateStyle: 'long'
+  },
+  { 
+    key: 'shubhanka',
+    display: 'Dr. Shubhanka Dutta',
+    sheet: 'Shubhanka',
+    gid: '2001139303',
+    aliases: ['shubhanka', 'dr shubhanka', 'dr. shubhanka', 'shubhanka dutta', 'dr. shubhanka dutta'],
+    style: 'standard',
+    dateStyle: 'long'
   }
 ];
 

@@ -21,48 +21,27 @@ function getSupabaseConfig() {
 }
 
 const TAB_PHYSIO_MAPPING = {
-  "Daily Tracker - Gursheen": {
-    physio_name: "Gursheen",
-    physio_id: "3910311c-199a-404d-9019-e522dafbf933",
-    full_name: "Dr. Gursheen Kaur",
-    date_format: "dd/mm"
-  },
-  "Daily Tracker - Dipti": {
-    physio_name: "Dipti",
-    physio_id: "f6b905a4-0c6f-40fb-8556-3c8ce718d59d",
-    full_name: "Dr. Dipti Mestry",
-    date_format: "dd/mm"
-  },
-  "Daily Tracker - Aishwarya": {
-    physio_name: "Aishwarya",
-    physio_id: "272e746c-eff9-4900-a846-d0f668ef628f",
-    full_name: "Dr. Aishwarya Panchal",
-    date_format: "dd/mm"
-  },
-  "Daily Tracker - Rutuja": {
-    physio_name: "Rutuja",
-    physio_id: "73088240-d78a-4010-9dbb-b1ae57754fd4",
-    full_name: "Dr. Rutuja Tulaskar",
-    date_format: "dd/mm"
-  },
-  "Daily Tracker - Pooja": {
-    physio_name: "Pooja",
-    physio_id: "416c3316-2885-4268-b4b0-544b2b3dc69c",
-    full_name: "Dr. Pooja Seema",
-    date_format: "dd/mm"
-  },
-  "Daily Tracker - Kritika": {
-    physio_name: "Kritika",
-    physio_id: "c64339d0-eb42-4fd7-9f2b-c4752e4634f8",
-    full_name: "Dr. Kritika Gawand",
-    date_format: "mm/dd"
-  },
-  "Daily Tracker - Hritika": {
-    physio_name: "Hritika",
-    physio_id: "df3cf918-2e16-4be4-af83-57d17501b646",
-    full_name: "Dr. Hritika Chavan",
-    date_format: "dd/mm"
-  }
+  // Legacy "Daily Tracker - *" tab names
+  "Daily Tracker - Gursheen": { physio_name: "Gursheen", physio_id: "3910311c-199a-404d-9019-e522dafbf933", full_name: "Dr. Gursheen Kaur", date_format: "dd/mm" },
+  "Daily Tracker - Dipti": { physio_name: "Dipti", physio_id: "f6b905a4-0c6f-40fb-8556-3c8ce718d59d", full_name: "Dr. Dipti Mestry", date_format: "dd/mm" },
+  "Daily Tracker - Aishwarya": { physio_name: "Aishwarya", physio_id: "272e746c-eff9-4900-a846-d0f668ef628f", full_name: "Dr. Aishwarya Panchal", date_format: "dd/mm" },
+  "Daily Tracker - Rutuja": { physio_name: "Rutuja", physio_id: "73088240-d78a-4010-9dbb-b1ae57754fd4", full_name: "Dr. Rutuja Tulaskar", date_format: "dd/mm" },
+  "Daily Tracker - Pooja": { physio_name: "Pooja", physio_id: "416c3316-2885-4268-b4b0-544b2b3dc69c", full_name: "Dr. Pooja Seema", date_format: "dd/mm" },
+  "Daily Tracker - Kritika": { physio_name: "Kritika", physio_id: "c64339d0-eb42-4fd7-9f2b-c4752e4634f8", full_name: "Dr. Kritika Gawand", date_format: "mm/dd" },
+  "Daily Tracker - Hritika": { physio_name: "Hritika", physio_id: "df3cf918-2e16-4be4-af83-57d17501b646", full_name: "Dr. Hritika Chavan", date_format: "dd/mm" },
+
+  // "Clinical Advisor Log" short tab names (Mumbai + Gurgaon)
+  "Gursheen": { physio_name: "Gursheen", physio_id: "3910311c-199a-404d-9019-e522dafbf933", full_name: "Dr. Gursheen Kaur", date_format: "dd/mm" },
+  "Deepti": { physio_name: "Dipti", physio_id: "f6b905a4-0c6f-40fb-8556-3c8ce718d59d", full_name: "Dr. Dipti Mestry", date_format: "dd/mm" },
+  "Aishwarya": { physio_name: "Aishwarya", physio_id: "272e746c-eff9-4900-a846-d0f668ef628f", full_name: "Dr. Aishwarya Panchal", date_format: "dd/mm" },
+  "Rutuja": { physio_name: "Rutuja", physio_id: "73088240-d78a-4010-9dbb-b1ae57754fd4", full_name: "Dr. Rutuja Tulaskar", date_format: "dd/mm" },
+  "Pooja": { physio_name: "Pooja", physio_id: "416c3316-2885-4268-b4b0-544b2b3dc69c", full_name: "Dr. Pooja Seema", date_format: "dd/mm" },
+  "Kritika": { physio_name: "Kritika", physio_id: "c64339d0-eb42-4fd7-9f2b-c4752e4634f8", full_name: "Dr. Kritika Gawand", date_format: "mm/dd" },
+  "Hritika": { physio_name: "Hritika", physio_id: "df3cf918-2e16-4be4-af83-57d17501b646", full_name: "Dr. Hritika Chavan", date_format: "dd/mm" },
+  "Sneha": { physio_name: "Sneha", physio_id: "1679e872-8753-4eec-bb17-6ce0dcc54739", full_name: "Dr. Sneha Sharma", date_format: "dd/mm" },
+  "Komal": { physio_name: "Komal", physio_id: "8e00cbd8-cf14-49f9-bcd6-6330eb5aacb5", full_name: "Dr. Komal Kumari", date_format: "dd/mm" },
+  "Saanvi": { physio_name: "Saanvi", physio_id: "879b551d-6248-45d1-b483-318fd7d97d1f", full_name: "Dr. Saanvi Saini", date_format: "dd/mm" },
+  "Shubhanka": { physio_name: "Shubhanka", physio_id: "50401503-b979-4231-a4c7-132bea152a11", full_name: "Dr. Shubhanka Dutta", date_format: "dd/mm" }
 };
 
 const IGNORED_NON_DATES = [
@@ -86,6 +65,21 @@ function parseStandardDateWithGuard(rawDate, physioName, dateFormat) {
   // Tomorrow's date string in Asia/Kolkata
   var tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
   var maxAllowedIso = Utilities.formatDate(tomorrow, "Asia/Kolkata", "yyyy-MM-dd");
+
+  // Support DD-MMM-YYYY / DD-MMM-YY (e.g., 07-Dec-2026)
+  var MONTH_MAP = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  var mmmMatch = cleanStr.match(/^(\d{1,2})[\s\-\/]([A-Za-z]{3,})[\s\-\/]?(\d{2,4})?$/);
+  if (mmmMatch) {
+    var dNum = parseInt(mmmMatch[1], 10);
+    var mNum = MONTH_MAP[mmmMatch[2].slice(0, 3).toLowerCase()];
+    if (mNum && dNum >= 1 && dNum <= 31) {
+      var yNum = mmmMatch[3] ? parseInt(mmmMatch[3], 10) : tYear;
+      if (yNum < 100) yNum += 2000;
+      var mmmIso = yNum + "-" + (mNum < 10 ? "0" + mNum : mNum) + "-" + (dNum < 10 ? "0" + dNum : dNum);
+      if (mmmIso <= maxAllowedIso) return mmmIso;
+      return null;
+    }
+  }
 
   var slashParts = cleanStr.split(/[\/\-\.]/);
   if (slashParts.length >= 2) {
@@ -179,7 +173,7 @@ function syncAllPhysioTabs() {
       
       var rawDate = dateIdx >= 0 ? String(row[dateIdx] || "").trim().replace(/\\/g, '/') : "";
       if (rawDate && IGNORED_NON_DATES.indexOf(rawDate.toLowerCase()) === -1) {
-        if (/\d+[\/\-\.]\d+/.test(rawDate)) {
+        if (/\d+[\/\-\.]\d+|\d{1,2}[\s\-\/][A-Za-z]{3,}/.test(rawDate)) {
           lastSeenDate = rawDate;
         }
       }
