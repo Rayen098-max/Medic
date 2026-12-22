@@ -45,7 +45,7 @@ const TAB_PHYSIO_MAPPING = {
 };
 
 const IGNORED_NON_DATES = [
-  'start', 'mid', 'end', 'cc', 'no cc', '..', '...', 'physio', 
+  'start', 'mid', 'end', 'cc', 'no cc', '..', '...', 'physio',
   'dates', 'date', 'lbp', 'na', 'n/a', '', 'yes', 'no'
 ];
 
@@ -61,7 +61,7 @@ function parseStandardDateWithGuard(rawDate, physioName, dateFormat) {
   var kolkataDateStr = Utilities.formatDate(today, "Asia/Kolkata", "yyyy-MM-dd");
   var tParts = kolkataDateStr.split('-');
   var tYear = parseInt(tParts[0], 10);
-  
+
   // Tomorrow's date string in Asia/Kolkata
   var tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
   var maxAllowedIso = Utilities.formatDate(tomorrow, "Asia/Kolkata", "yyyy-MM-dd");
@@ -141,21 +141,21 @@ function syncAllPhysioTabs() {
     var values = sheet.getDataRange().getDisplayValues();
     if (values.length < 2) continue;
 
-    var headers = values[0].map(function(h) { return String(h || "").trim().toLowerCase(); });
-    
-    var dateIdx = headers.findIndex(function(h) { return h.indexOf("date") !== -1; });
-    var nameIdx = headers.findIndex(function(h) { return h === "customer name" || h === "name"; });
-    var phoneIdx = headers.findIndex(function(h) { return h.indexOf("number") !== -1 || h.indexOf("phone") !== -1; });
-    var painIdx = headers.findIndex(function(h) { return h.indexOf("concern") !== -1 || h.indexOf("painpoint") !== -1; });
-    var categoryIdx = headers.findIndex(function(h) { return h.indexOf("category") !== -1; });
-    var pitchedIdx = headers.findIndex(function(h) { return h.indexOf("pitched") !== -1; });
-    var doneIdx = headers.findIndex(function(h) { return h.indexOf("session done") !== -1; });
-    var timingIdx = headers.findIndex(function(h) { return h.indexOf("when was the session") !== -1; });
-    var reasonIdx = headers.findIndex(function(h) { return h.indexOf("reason") !== -1; });
-    var durationIdx = headers.findIndex(function(h) { return h.indexOf("duration") !== -1; });
-    var productIdx = headers.findIndex(function(h) { return h.indexOf("product suggested") !== -1; });
-    var commentsIdx = headers.findIndex(function(h) { return h.indexOf("comment") !== -1; });
-    var whatsappIdx = headers.findIndex(function(h) { return h.indexOf("whatsapp") !== -1; });
+    var headers = values[0].map(function (h) { return String(h || "").trim().toLowerCase(); });
+
+    var dateIdx = headers.findIndex(function (h) { return h.indexOf("date") !== -1; });
+    var nameIdx = headers.findIndex(function (h) { return h === "customer name" || h === "name"; });
+    var phoneIdx = headers.findIndex(function (h) { return h.indexOf("number") !== -1 || h.indexOf("phone") !== -1; });
+    var painIdx = headers.findIndex(function (h) { return h.indexOf("concern") !== -1 || h.indexOf("painpoint") !== -1; });
+    var categoryIdx = headers.findIndex(function (h) { return h.indexOf("category") !== -1; });
+    var pitchedIdx = headers.findIndex(function (h) { return h.indexOf("pitched") !== -1; });
+    var doneIdx = headers.findIndex(function (h) { return h.indexOf("session done") !== -1; });
+    var timingIdx = headers.findIndex(function (h) { return h.indexOf("when was the session") !== -1; });
+    var reasonIdx = headers.findIndex(function (h) { return h.indexOf("reason") !== -1; });
+    var durationIdx = headers.findIndex(function (h) { return h.indexOf("duration") !== -1; });
+    var productIdx = headers.findIndex(function (h) { return h.indexOf("product suggested") !== -1; });
+    var commentsIdx = headers.findIndex(function (h) { return h.indexOf("comment") !== -1; });
+    var whatsappIdx = headers.findIndex(function (h) { return h.indexOf("whatsapp") !== -1; });
 
     var lastSeenDate = "";
     if (dateIdx >= 0) {
@@ -170,7 +170,7 @@ function syncAllPhysioTabs() {
 
     for (var r = 1; r < values.length; r++) {
       var row = values[r];
-      
+
       var rawDate = dateIdx >= 0 ? String(row[dateIdx] || "").trim().replace(/\\/g, '/') : "";
       if (rawDate && IGNORED_NON_DATES.indexOf(rawDate.toLowerCase()) === -1) {
         if (/\d+[\/\-\.]\d+|\d{1,2}[\s\-\/][A-Za-z]{3,}/.test(rawDate)) {
@@ -231,13 +231,17 @@ function syncAllPhysioTabs() {
     Logger.log(tabName + ": Synced " + tabSynced + " rows, Skipped " + tabSkipped + " rows.");
   }
 
-  var allRecords = Object.keys(taskMap).map(function(k) { return taskMap[k]; });
-  Logger.log("Total unique records ready to push: " + allRecords.length);
+  var allRecords = Object.keys(taskMap).map(function (k) { return taskMap[k]; });
+  var recordsWithWhatsapp = allRecords.filter(function (r) { return Boolean(r.whatsapp_sent_at); });
+  var recordsWithoutWhatsapp = allRecords.filter(function (r) { return !r.whatsapp_sent_at; });
+  Logger.log("Total unique records ready to push: " + allRecords.length + " (with WA: " + recordsWithWhatsapp.length + ", without WA: " + recordsWithoutWhatsapp.length + ")");
 
   var BATCH_SIZE = 200;
-  for (var i = 0; i < allRecords.length; i += BATCH_SIZE) {
-    var chunk = allRecords.slice(i, i + BATCH_SIZE);
-    sendBatchToSupabase(chunk);
+  for (var i = 0; i < recordsWithWhatsapp.length; i += BATCH_SIZE) {
+    sendBatchToSupabase(recordsWithWhatsapp.slice(i, i + BATCH_SIZE));
+  }
+  for (var j = 0; j < recordsWithoutWhatsapp.length; j += BATCH_SIZE) {
+    sendBatchToSupabase(recordsWithoutWhatsapp.slice(j, j + BATCH_SIZE));
   }
 
   Logger.log("Supabase Sync Complete! Total Synced: " + totalRowsSynced + ", Total Skipped: " + totalRowsSkipped);
