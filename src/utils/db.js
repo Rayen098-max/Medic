@@ -129,6 +129,26 @@ export const getTrackerTasks = async (physioProfile) => {
     }
   }
 
+  // A patient a physio marked "not relevant" on the Clinical Advisor dashboard has
+  // nothing to follow up, so it is hidden from Tasks and from the counts above it.
+  try {
+    const { data: notRelevant } = await supabase
+      .from('patients')
+      .select('tracker_id')
+      .eq('status', 'not_relevant')
+      .not('tracker_id', 'is', null);
+    if (Array.isArray(notRelevant) && notRelevant.length) {
+      const skip = new Set(
+        notRelevant.map((p) => String(p.tracker_id || '').toLowerCase()).filter(Boolean)
+      );
+      if (skip.size) {
+        return allRows.filter((row) => !skip.has(String(row.id || '').toLowerCase()));
+      }
+    }
+  } catch (e) {
+    console.warn('Could not load not-relevant patients:', (e && e.message) || e);
+  }
+
   return allRows;
 };
 
