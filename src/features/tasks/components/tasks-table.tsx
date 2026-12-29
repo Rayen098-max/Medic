@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MessageCircle, Eye, Trash2, Sparkles, Check, FileText } from 'lucide-react'
 import CaptureForm from '@/components/CaptureForm'
-import { getPatients, getPatientById, recordFollowup, softDeleteTrackerTask, restoreTrackerTask, markTaskWhatsAppSent, updatePatientStatus, normalizeDateToYMD } from '@/utils/db'
+import { supabase, getPatients, getPatientById, recordFollowup, softDeleteTrackerTask, restoreTrackerTask, markTaskWhatsAppSent, updatePatientStatus, normalizeDateToYMD } from '@/utils/db'
 import { useAuth } from '@/context/AuthContext'
 import { createMattressShareToken } from '@/features/mattress/shareToken'
 import { toast } from 'sonner'
@@ -75,6 +75,8 @@ export function TasksTable({ data, selectedDate }: TasksTableProps) {
   const [filledForms, setFilledForms] = useState<Set<string>>(new Set())
   const [filledPatientIds, setFilledPatientIds] = useState<Record<string, string>>({})
   const [dbPatients, setDbPatients] = useState<any[]>([])
+  // Patients a physio marked "not relevant" have nothing to follow up: hide them here too
+  const [notRelevantPatientIds, setNotRelevantPatientIds] = useState<Set<string>>(new Set())
   const [expandedPatientData, setExpandedPatientData] = useState<Record<string, any>>({})
   const [taskToDelete, setTaskToDelete] = useState<{ id: string; name: string } | null>(null)
   
@@ -96,6 +98,22 @@ export function TasksTable({ data, selectedDate }: TasksTableProps) {
       })
       .catch(err => console.error("Error fetching db patients:", err))
   }, [profile?.id, profile?.role])
+
+  useEffect(() => {
+    if (!supabase) return
+    supabase
+      .from('patients')
+      .select('id')
+      .eq('status', 'not_relevant')
+      .is('deleted_at', null)
+      .then(({ data, error }: any) => {
+        if (error) {
+          console.warn('Could not load not-relevant patients:', error.message)
+          return
+        }
+        setNotRelevantPatientIds(new Set((data || []).map((p: any) => String(p.id).toLowerCase())))
+      })
+  }, [])
 
   const handleConfirmDelete = async () => {
     if (!taskToDelete) return;
@@ -401,6 +419,7 @@ export function TasksTable({ data, selectedDate }: TasksTableProps) {
 
     // Add manually created forms for THIS selectedDate only (patients in db not matched to any sheet row)
     dbPatients.forEach(p => {
+      if (notRelevantPatientIds.has(String(p.id).toLowerCase())) return;
       if (matchedPatientIds.has(p.id)) return;
       if (profile?.role === 'physio' && profile?.id && p.physio_id && p.physio_id !== profile.id) {
         return;
@@ -429,7 +448,7 @@ export function TasksTable({ data, selectedDate }: TasksTableProps) {
     })
 
     return { pendingTasks: pending, completedTasks: completed }
-  }, [data, deletedTasks, filledForms, filledPatientIds, dbPatients, selectedDate, profile?.id, profile?.role])
+  }, [data, deletedTasks, filledForms, filledPatientIds, dbPatients, selectedDate, profile?.id, profile?.role, notRelevantPatientIds])
 
 
   const renderTable = (
