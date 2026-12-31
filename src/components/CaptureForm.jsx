@@ -558,7 +558,9 @@ export default function CaptureForm({ initialData = null, onSuccess = null, isEm
         await linkTaskToPatient(initialData?.tracker_id, id, {
           phone: formData.phone || initialData?.phone,
           date: initialData?.consultDate || formData.consultDate,
-          name: formData.name || initialData?.name
+          name: formData.name || initialData?.name,
+          physio_id: profile?.id,
+          physio_name: profile?.full_name ? profile.full_name.replace(/^Dr\.?\s+/i, "") : undefined
         });
       }
 
